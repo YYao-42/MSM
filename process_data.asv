@@ -1,0 +1,41 @@
+clear; clc; close all
+
+data_dir = 'C:\Users\yyao\Documents\Experiments\data\Davina_study1';
+filename = 'dataSubject7.mat';  
+filepath = fullfile(data_dir, filename);
+load(filepath);
+
+[audio_concat, eeg_concat, modulation_concat, ~] = preprocessing(audioTrials, eegTrials, modulations, fs);
+audio_l = 9;
+audio_offset = 1;
+audio_hankel = hankelize(audio_concat, audio_l, audio_offset);
+audio_norm = zscore(audio_hankel, 0, 'all');
+eeg_l = 1;
+eeg_offset = 0;
+eeg_hankel = hankelize(eeg_concat, eeg_l, eeg_offset);
+eeg_norm = zscore(eeg_hankel, 0, 'all');
+d_audio = size(audio_hankel, 2);
+d_eeg = size(eeg_hankel, 2);
+
+%% Markov Switching model
+statenames = ["Attentive", "Distracted"]; 
+
+mdl1 = varm(d_eeg, 0);
+mdl1.Description = statenames(1);
+mdl2 = varm(d_eeg, 0);
+mdl2.Description = statenames(2);
+submdl = [mdl1 mdl2];
+% Create a two-state discrete-time Markov chain. Specify an unknown transition matrix.
+mc = dtmc([NaN NaN; NaN NaN],StateNames=statenames);
+Mdl = msVAR(mc,submdl);
+
+% Model containing initial values
+mdl01 = varm('Constant', zeros(d_eeg, 1), 'Covariance', eye(d_eeg));
+mdl02 = varm('Constant', zeros(d_eeg, 1), 'Covariance', 2*eye(d_eeg));
+submdl0 = [mdl01 mdl02];
+mc0 = dtmc([0.95 0.05; 0.05 0.95], StateNames=statenames);
+Mdl0 = msVAR(mc0, submdl0);
+
+EstMdl = estimate(Mdl, Mdl0, eeg_norm[1:], 'X', audio_norm);
+
+
