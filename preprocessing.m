@@ -1,4 +1,4 @@
-function [audio_concat, eeg_concat, binary_modul, processed_data] = preprocessing(audioTrials, eegTrials, modulations, fs, varargin)
+function [audio_concat, eeg_concat, modulation_concat, binary_modul, processed_data] = preprocessing(audioTrials, eegTrials, modulations, fs, varargin)
 %PROCESS_AUDIO_EEG_DATA Process and concatenate audio and EEG trial data
 %
 % INPUTS:

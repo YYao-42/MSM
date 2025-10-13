@@ -4,19 +4,25 @@ clear; clc; close all
 data_dir = 'C:\Users\yyao\Documents\Experiments\data\Davina_study1';
 % Find all subject data files
 files = dir(fullfile(data_dir, 'dataSubject*.mat'));
-% Make results folder under *current* folder
-out_dir  = fullfile(pwd, 'msm_bw_res');
-if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
+METHOD = 'msm';
 OVERWRITE = false;  % set true to force recompute even if results exist
 USE_TIMEOUTS = true;
 FOLD_TIMEOUT_SEC = 180;      % per-fold time budget (requires Parallel Toolbox)
+
+% Make results folder under *current* folder
+out_dir = fullfile(pwd, sprintf('%s_bw_res', METHOD));
+if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
 target_fs = 8;
 l_audio = 1;
 offset_audio = 0;
 l_eeg = 4;
 offset_eeg = 3;
+
+% ---- LS-specific windowing (ignored by MSM) ----
+WINDOW_SEC      = 5;                              % window length in seconds (edit as desired)
+window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
 
 for f = 1:numel(files)
     filename = files(f).name;
@@ -37,7 +43,7 @@ for f = 1:numel(files)
         % Load subject data
         S = load(filepath);
         % --- Preprocess & hankelize ---
-        [audio_concat, eeg_concat, modulation_concat, ~] = preprocessing( ...
+        [audio_concat, eeg_concat, modulation_concat, binary_modul, ~] = preprocessing( ...
             S.audioTrials, S.eegTrials, S.modulations, S.fs, ...
             'target_fs', target_fs, 'show_plots', false);
         audio_hankel = hankelize(audio_concat, l_audio, offset_audio);
@@ -47,7 +53,7 @@ for f = 1:numel(files)
 
         % --- Split into folds ---
         [folds, info] = train_test_split(audio_hankel, eeg_hankel, ...
-                                         modulation_concat, target_fs, ...
+                                         binary_modul, target_fs, ...
                                          'BlockMinutes', 5);
         nFolds = numel(folds);
         results(nFolds) = struct( ...
@@ -73,48 +79,75 @@ for f = 1:numel(files)
             cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
             cov_ee = lwcov(train_eeg_att);
             beta1_init = cov_ae/(cov_ee);
-            
-%             beta1_init = train_audio(train_mod,:).' * ...
-%                          pinv(train_eeg(train_mod,:)).';
+
+%             joint_cov_ae = cov([train_audio train_eeg]);
+%             cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
+%             cov_ee = lwcov(train_eeg);
+%             beta1_init = cov_ae/(cov_ee);
+
             beta2_init = zeros(d_audio, d_eeg);
-            transMat   = [0.9998 0.0002; 0.0004 0.9996];
+            transMat   = [0.9999 0.0001; 0.0001 0.9999];
 
             test_audio = zscore(folds(k).test.audio, 0, 'all');
             test_eeg   = zscore(folds(k).test.eeg,   0, 'all');
             test_mod   = folds(k).test.modulation;
 
-            % ---- Run MSM with optional timeout guard
-            if USE_TIMEOUTS
-                p = gcp('nocreate');
-            
-                % If a thread pool is active, delete it
-                if ~isempty(p) && isa(p, 'parallel.ThreadPool')
-                    delete(p);
-                    p = [];
-                end
-            
-                % Start a process-based local pool
-                if isempty(p)
-                    % 'local' is process-based in R2021
-                    parpool('local');    % or: parpool(parcluster('local'), Nworkers)
-                    p = gcp;
-                end
-                fM = parfeval(p, @msm_backward, 4, ...
-                               test_audio, test_eeg, beta1_init, beta2_init, transMat);
-                wait(fM, 'finished', FOLD_TIMEOUT_SEC);
-                if ~strcmp(fM.State, 'finished')
-                    cancel(fM);
-                    subject_failed = true;
-                    fail_reason = sprintf('timeout after %ds in fold %d', FOLD_TIMEOUT_SEC, k);
-                    warning('Subject %s: %s — skipping subject.', filename, fail_reason);
-                    break
-                end
-                [EstMdl, ss, logL, tCPU] = fetchOutputs(fM);
-            else
-                % No toolbox -> no programmatic timeout; still try-catch
-                [EstMdl, ss, logL, tCPU] = msm_backward(test_audio, test_eeg, ...
-                                                         beta1_init, beta2_init, transMat);
+            switch lower(METHOD)
+                case 'msm'
+                    % ---- MSM with optional timeout guard ----
+                    if USE_TIMEOUTS
+                        p = gcp('nocreate');
+
+                        % If a thread pool is active, delete it
+                        if ~isempty(p) && isa(p, 'parallel.ThreadPool')
+                            delete(p);
+                            p = [];
+                        end
+
+                        % Start a process-based local pool
+                        if isempty(p)
+                            parpool('local');
+                            p = gcp;
+                        end
+
+                        fM = parfeval(p, @msm_backward, 4, ...
+                                      test_audio, test_eeg, beta1_init, beta2_init, transMat);
+                        wait(fM, 'finished', FOLD_TIMEOUT_SEC);
+
+                        if ~strcmp(fM.State, 'finished')
+                            cancel(fM);
+                            subject_failed = true;
+                            fail_reason = sprintf('timeout after %ds in fold %d', FOLD_TIMEOUT_SEC, k);
+                            warning('Subject %s: %s — skipping subject.', filename, fail_reason);
+                            break
+                        end
+
+                        [EstMdl, ss, logL, tCPU] = fetchOutputs(fM);
+                    else
+                        % No programmatic timeout (no Parallel Toolbox)
+                        [EstMdl, ss, logL, tCPU] = msm_backward( ...
+                            test_audio, test_eeg, beta1_init, beta2_init, transMat);
+                    end
+
+                case 'ls'
+                    % ---- LS baseline: windowed correlation via ls_backward ----
+                    % Enforce (by assumption) that T is multiple of window_samples.
+                    Ttest = size(test_audio, 1);
+                    if mod(Ttest, window_samples) ~= 0
+                        error('For LS: test length (%d) must be a multiple of window_samples (%d).', ...
+                              Ttest, window_samples);
+                    end
+
+                    tic;
+                    ss       = ls_backward(test_audio, test_eeg, beta1_init, window_samples); 
+                    EstMdl   = [];          % not applicable
+                    logL     = NaN;         % not applicable
+                    tCPU     = toc;
+
+                otherwise
+                    error('Unknown METHOD: %s (expected ''msm'' or ''ls'')', METHOD);
             end
+
 
             results(k).EstMdl     = EstMdl;
             results(k).ss         = ss;
