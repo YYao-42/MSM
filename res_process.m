@@ -2,8 +2,8 @@
 clear; clc;
 
 % ---- Where your results live (under current folder) ----
-res_dir_msm = fullfile(pwd, 'msm_bw_res');
-res_dir_ls  = fullfile(pwd, 'ls_bw_res');      % LS results directory
+res_dir_msm = fullfile(pwd, 'msm_bw_res_supcv');
+res_dir_ls  = fullfile(pwd, 'ls_bw_res_supcv');      % LS results directory
 fig_dir     = fullfile(res_dir_msm, 'figs');   % where to save figures
 if ~exist(fig_dir, 'dir'), mkdir(fig_dir); end
 
@@ -17,7 +17,7 @@ fs_target   = 8;     % Hz, matches your pipeline
 seg_seconds = 5;    % majority vote for compact plots/metrics 
 % seg_samples = 1;
 seg_samples = fs_target * seg_seconds;
-OVERLAY_LS = false;
+OVERLAY_LS = true;
 
 
 % Collectors
@@ -27,6 +27,11 @@ Acc    = nan(nSubj,1);
 BA     = nan(nSubj,1);
 Sens   = nan(nSubj,1);
 Spec   = nan(nSubj,1);
+
+% NEW: collectors for AUC and Fisher ratio (from continuous scores)
+AUC    = nan(nSubj,1);
+Fisher = nan(nSubj,1);
+FisherCorr = nan(nSubj,1);
 
 SS_plot   = cell(nSubj,1);   % MSM estimated states (post majority)
 MOD_plot  = cell(nSubj,1);   % True states (post majority)
@@ -49,28 +54,46 @@ for i = 1:nSubj
     end
     Rm = S_msm.results;
 
-    % MSM: concatenate over folds (use first column of ss, already aligned to mod)
-    ss_cells  = arrayfun(@(r) double(r.ss(:,1) > 0.5), Rm, 'UniformOutput', false);
-    mod_cells = arrayfun(@(r) double(r.mod(:) > 0.5),   Rm, 'UniformOutput', false);
-    ss_all  = vertcat(ss_cells{:});
-    mod_all = vertcat(mod_cells{:});
+    % MSM: concatenate over folds
+    % (1) raw continuous scores for AUC/Fisher (NO binarization)
+    ss_raw_cells  = arrayfun(@(r) double(r.ss(:,1)), Rm, 'UniformOutput', false);
+    % (2) binarized for classic metrics/plots
+    ss_cells_bin  = arrayfun(@(r) double(r.ss(:,1) > 0.5), Rm, 'UniformOutput', false);
+    mod_cells_bin = arrayfun(@(r) double(r.mod(:)   > 0.5), Rm, 'UniformOutput', false);
+    ss_all_raw  = vertcat(ss_raw_cells{:});   % continuous
+    ss_all_bin  = vertcat(ss_cells_bin{:});   % binary
+    mod_all     = vertcat(mod_cells_bin{:});  % binary
 
-    % Majority vote refinement at your segment size
-    [ss_all_ref, mod_all_ref] = refine_state(ss_all, mod_all, seg_samples);
+    % Majority vote refinement at your segment size (for plots + classic metrics)
+    [ss_all_ref, mod_all_ref] = refine_state(ss_all_bin, mod_all, seg_samples);
+
+    % --- NEW: build segment-level continuous scores for AUC/Fisher
+    % Average raw scores within each segment; keep labels as majority-voted
+    ss_seg_mean = seg_mean(ss_all_raw, seg_samples);  % continuous per segment
+    % `mod_all_ref` is already the segment-majority label (binary)
 
     % Store MSM refined tracks for plotting/metrics
     [Acc(i), BA(i), Sens(i), Spec(i)] = metrics_simple(ss_all_ref, mod_all_ref);
     SS_plot{i}  = ss_all_ref;
     MOD_plot{i} = mod_all_ref;
 
-    % --- Load LS results (optional; if present, we overlay correlations)
+    % --- NEW: compute AUC and Fisher ratio using continuous scores (NOT binarized ss)
+    scores_for_metrics = ss_seg_mean(:);   % continuous per segment
+    labels_for_metrics = mod_all_ref(:);   % 0/1 per segment (majority-voted truth)
+
+%     AUC(i)    = auc_from_scores(scores_for_metrics, labels_for_metrics);
+    AUC(i)    = auc_from_scores_perfcurve(scores_for_metrics, labels_for_metrics);
+    Fisher(i) = fisher_ratio(scores_for_metrics, labels_for_metrics);
+
+    % --- Load LS results (ALWAYS for metrics if exists; plotting gated by OVERLAY_LS)
     fpath_ls = fullfile(res_dir_ls, fname);
-    if exist(fpath_ls, 'file') & OVERLAY_LS
+    corr_all = [];
+    if exist(fpath_ls, 'file')
         S_ls = load(fpath_ls);
         if isfield(S_ls, 'results') && ~isempty(S_ls.results)
             Rl = S_ls.results;
             % Each fold's Rl(k).ss is expected to be the windowed correlation track
-            % If it is [nb_segs x d_audio], average over dims.
+            % If it is [nb_segs x d_audio], average across dims.
             ls_cells = cell(numel(Rl),1);
             for k = 1:numel(Rl)
                 cw = Rl(k).ss;
@@ -85,70 +108,75 @@ for i = 1:nSubj
                 end
             end
             corr_all = vertcat(ls_cells{:});
-
-            % Store raw LS correlation track (no majority; plotted on its own time axis)
             LS_plot{i} = corr_all;
         else
-            warning('No "results" in LS file for %s; skipping LS overlay.', fname);
             LS_plot{i} = [];
         end
     else
-        % LS not available for this subject
         LS_plot{i} = [];
+    end
+
+    % --- NEW: Fisher ratio from LS correlations (aligned to segment grid)
+    if ~isempty(corr_all)
+        % Align LS correlation to the segment grid of labels
+        Li = numel(mod_all_ref);                         % number of segments
+        total_time_sec = Li * seg_seconds;
+        t_ls      = linspace(0, total_time_sec, numel(corr_all));
+        t_seg_mid = ((0:Li-1) + 0.5) * seg_seconds;      % midpoints of segments
+        ls_on_seg = interp1(t_ls, corr_all, t_seg_mid, 'linear', NaN);
+        FisherCorr(i) = fisher_ratio(ls_on_seg(:), mod_all_ref(:));
+    else
+        FisherCorr(i) = NaN;
     end
 end
 
 % ---- Summary table (per subject) ----
-T = table(SubjID, Acc, BA, Sens, Spec);
+T = table(SubjID, Acc, BA, Sens, Spec, AUC, Fisher, FisherCorr);
 T = sortrows(T, 'SubjID');
 
 % Save CSV + MAT under MSM dir (to match your original behavior) 
 writetable(T, fullfile(res_dir_msm, sprintf('msm_analysis_summary_%.3f.csv', seg_samples/fs_target)));
 save(fullfile(res_dir_msm , sprintf('msm_analysis_summary_%.3f.mat', seg_samples/fs_target)), 'T');
 
+% =========================
+% Summary boxplots (split)
+% =========================
+% Left: bounded metrics in [0,1]
+metricsNamesL = ["Accuracy","Balanced Acc.","Sensitivity","Specificity","AUC"];
+valsL = [Acc; BA; Sens; Spec; AUC];
+grpL  = [repmat(metricsNamesL(1), numel(Acc),  1);
+         repmat(metricsNamesL(2), numel(BA),   1);
+         repmat(metricsNamesL(3), numel(Sens), 1);
+         repmat(metricsNamesL(4), numel(Spec), 1);
+         repmat(metricsNamesL(5), numel(AUC),  1)];
 
-% Prepare long-form vectors for boxchart
-metricsNames = ["Accuracy","Balanced Acc.","Sensitivity","Specificity"];
-vals = [Acc; BA; Sens; Spec];
-grp  = [repmat(metricsNames(1), numel(Acc), 1);
-        repmat(metricsNames(2), numel(BA), 1);
-        repmat(metricsNames(3), numel(Sens),1);
-        repmat(metricsNames(4), numel(Spec),1)];
+% Right: Fisher ratios (MSM score + LS correlation)
+metricsNamesR = ["Fisher (MSM score)","Fisher (LS corr)"]';
+valsR = [Fisher; FisherCorr];
+grpR  = [repmat(metricsNamesR(1), numel(Fisher),     1);
+         repmat(metricsNamesR(2), numel(FisherCorr), 1)];
 
-% Figure
+% Figure with two subplots
 f = figure('Name','MSM performance summary','Color','w', ...
-           'Units','normalized','Position',[0.2 0.2 0.45 0.55]);
+           'Units','normalized','Position',[0.18 0.2 0.7 0.62]);
+tiledlayout(f,1,2,'Padding','compact','TileSpacing','compact');
 
-% Box plots
-ax = axes('Parent', f); hold(ax,'on');
-boxchart(categorical(grp), vals, 'BoxWidth', 0.5, 'JitterOutliers','on');
-
-% Overlay per-subject points (jittered) for transparency
-swarmchart(categorical(grp), vals, 22, 'filled', ...
+% ---- Left: bounded metrics ----
+ax1 = nexttile; hold(ax1,'on');
+boxchart(categorical(grpL), valsL, 'BoxWidth', 0.5, 'JitterOutliers','on');
+swarmchart(categorical(grpL), valsL, 22, 'filled', ...
            'MarkerFaceAlpha', 0.6, 'XJitter','density');
-
-
-% Means (black diamonds) and text labels
-cats = categories(categorical(grp));
-% for k = 1:numel(cats)
-%     vk = vals(grp == cats{k});
-%     mk = mean(vk,'omitnan');
-%     plot(k, mk, 'kd', 'MarkerFaceColor','k','MarkerSize',7); %#ok<PLOTNC>
-%     text(k, mk, sprintf('  mean=%.3f', mk), 'VerticalAlignment','middle');
-% end
-
-% Aesthetics
 ylim([0 1]); grid on;
 ylabel('Score'); xlabel('Metric');
-title(sprintf('MSM performance across %d subjects (segment=%ds, fs=%g Hz)', ...
-      height(T), seg_seconds, fs_target));
-% Optional: show medians in the console
-disp('Median scores:');
-disp(table(cats, [median(vals(grp==cats{1}),'omitnan'); ...
-                  median(vals(grp==cats{2}),'omitnan'); ...
-                  median(vals(grp==cats{3}),'omitnan'); ...
-                  median(vals(grp==cats{4}),'omitnan')], ...
-     'VariableNames', {'Metric','Median'}));
+title(ax1, sprintf('Bounded metrics across %d subjects', height(T)));
+
+% ---- Right: Fisher ratios ----
+ax2 = nexttile; hold(ax2,'on');
+boxchart(categorical(grpR), valsR, 'BoxWidth', 0.35, 'JitterOutliers','on');
+swarmchart(categorical(grpR), valsR, 22, 'filled', ...
+           'MarkerFaceAlpha', 0.6, 'XJitter','density');
+ylabel('Fisher ratio (J)'); xlabel('Metric');
+title(ax2, 'Fisher ratios (separate axis)');
 
 % Save
 figpath = fullfile(fig_dir , sprintf('msm_summary_boxplots_%.3f.png', seg_samples/fs_target));
@@ -319,6 +347,19 @@ function [ss_refined, mod_refined] = refine_state(ss, mod, seg_samples)
     mod_refined = mod_refined.';
 end
 
+% NEW: robust segment mean that ignores padding
+function m = seg_mean(x, seg_samples)
+    x = x(:);
+    L = numel(x);
+    nseg = ceil(L/seg_samples);
+    pad = nseg*seg_samples - L;
+    if pad > 0
+        x = [x; nan(pad,1)];
+    end
+    X = reshape(x, seg_samples, nseg);
+    m = mean(X, 1, 'omitnan').';
+end
+
 function [acc, ba, sens, spec] = metrics_simple(ss, mod)
     tp = sum(ss==1 & mod==1);
     tn = sum(ss==0 & mod==0);
@@ -339,4 +380,95 @@ function plot_mean_sem(x, m, s, col)
     fill([x; flipud(x)], [m-s; flipud(m+s)], col, ...
          'FaceAlpha', 0.15, 'EdgeColor', 'none'); hold on;
     plot(x, m, '-', 'LineWidth', 1.8, 'Color', col);
+end
+
+% NEW: AUC via Mann–Whitney / rank statistic, ties -> 0.5 credit
+function a = auc_from_scores(scores, labels)
+    % scores: continuous vector (higher = class 1)
+    % labels: binary vector in {0,1}
+    scores = scores(:); labels = labels(:);
+    keep = isfinite(scores) & isfinite(labels);
+    scores = scores(keep); labels = labels(keep);
+    if isempty(scores) || numel(unique(labels)) < 2
+        a = NaN; return;
+    end
+    n1 = sum(labels==1);
+    n0 = sum(labels==0);
+    if n1==0 || n0==0
+        a = NaN; return;
+    end
+    % Use tied ranks; AUC = (sum ranks of positives - n1*(n1+1)/2) / (n1*n0)
+    r = tiedrank(scores);                  % base MATLAB, handles ties
+    Rpos = sum(r(labels==1));
+    a = (Rpos - n1*(n1+1)/2) / (n1*n0);
+end
+
+function a = auc_from_scores_perfcurve(scores, labels, posclass, higherIsPositive, weights)
+% AUC via perfcurve (ROC AUC)
+% scores  : continuous scores (vector)
+% labels  : binary/categorical labels (vector) — can be 0/1, logical, or categorical
+% posclass: value of the positive class (default: 1)
+% higherIsPositive: true if higher scores => positive (default: true).
+%                   if false, scores are negated before calling perfcurve.
+% weights : optional observation weights (same length as scores)
+%
+% returns:
+%   a : scalar AUC in [0,1] or NaN if undefined
+
+    if nargin < 3 || isempty(posclass),        posclass = 1; end
+    if nargin < 4 || isempty(higherIsPositive), higherIsPositive = true; end
+    if nargin < 5,                               weights = []; end
+
+    % Vectorize & clean
+    scores = scores(:);
+    labels = labels(:);
+
+    keep = isfinite(scores) & isfinite(double(labels));
+    if ~isempty(weights)
+        weights = weights(:);
+        keep = keep & isfinite(weights);
+        weights = weights(keep);
+    end
+    scores = scores(keep);
+    labels = labels(keep);
+
+    % Need both classes present
+    if isempty(scores) || numel(unique(labels)) < 2
+        a = NaN; return;
+    end
+
+    % If higher scores mean negative, flip sign so perfcurve interprets correctly
+    if ~higherIsPositive
+        scores = -scores;
+    end
+
+    % perfcurve returns ROC (FPR,TPR) by default; 4th output is AUC
+    if isempty(weights)
+        [~, ~, ~, a] = perfcurve(labels, scores, posclass);
+    else
+        [~, ~, ~, a] = perfcurve(labels, scores, posclass, 'Weights', weights);
+    end
+end
+
+% NEW: Fisher ratio on 1D scores: ((mu1-mu0)^2) / (var1+var0)
+function J = fisher_ratio(scores, labels)
+    scores = scores(:); labels = labels(:);
+    keep = isfinite(scores) & isfinite(labels);
+    scores = scores(keep); labels = labels(keep);
+    if isempty(scores) || numel(unique(labels)) < 2
+        J = NaN; return;
+    end
+    x1 = scores(labels==1);
+    x0 = scores(labels==0);
+    if isempty(x1) || isempty(x0)
+        J = NaN; return;
+    end
+    m1 = mean(x1,'omitnan');  m0 = mean(x0,'omitnan');
+    v1 = var(x1, 0, 'omitnan'); v0 = var(x0, 0, 'omitnan'); % population var
+    denom = v1 + v0;
+    if ~isfinite(denom) || denom==0
+        J = NaN; 
+    else
+        J = (m1 - m0)^2 / denom;
+    end
 end

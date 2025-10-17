@@ -5,13 +5,14 @@ data_dir = 'C:\Users\yyao\Documents\Experiments\data\Davina_study1';
 % Find all subject data files
 files = dir(fullfile(data_dir, 'dataSubject*.mat'));
 
-METHOD = 'msm';
+METHOD = "ls";
+MODE = "supcv";
 OVERWRITE = false;  % set true to force recompute even if results exist
 USE_TIMEOUTS = true;
 FOLD_TIMEOUT_SEC = 180;      % per-fold time budget (requires Parallel Toolbox)
 
 % Make results folder under *current* folder
-out_dir = fullfile(pwd, sprintf('%s_bw_res', METHOD));
+out_dir = fullfile(pwd, sprintf('%s_bw_res_%s', METHOD, MODE));
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
 target_fs = 8;
@@ -73,17 +74,19 @@ for f = 1:numel(files)
             train_eeg   = zscore(folds(k).train.eeg,   0, 'all');
             train_mod   = folds(k).train.modulation;
             
-            train_audio_att = train_audio(train_mod,:);
-            train_eeg_att = train_eeg(train_mod,:);
-            joint_cov_ae = cov([train_audio_att train_eeg_att]);
-            cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
-            cov_ee = lwcov(train_eeg_att);
-            beta1_init = cov_ae/(cov_ee);
-
-%             joint_cov_ae = cov([train_audio train_eeg]);
-%             cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
-%             cov_ee = lwcov(train_eeg);
-%             beta1_init = cov_ae/(cov_ee);
+            if MODE == "supcv"
+                train_audio_att = train_audio(train_mod,:);
+                train_eeg_att = train_eeg(train_mod,:);
+                joint_cov_ae = cov([train_audio_att train_eeg_att]);
+                cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
+                cov_ee = lwcov(train_eeg_att);
+                beta1_init = cov_ae/(cov_ee);
+            else
+                joint_cov_ae = cov([train_audio train_eeg]);
+                cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
+                cov_ee = lwcov(train_eeg);
+                beta1_init = cov_ae/(cov_ee);
+            end
 
             beta2_init = zeros(d_audio, d_eeg);
             transMat   = [0.9999 0.0001; 0.0001 0.9999];
@@ -93,7 +96,7 @@ for f = 1:numel(files)
             test_mod   = folds(k).test.modulation;
 
             switch lower(METHOD)
-                case 'msm'
+                case "msm"
                     % ---- MSM with optional timeout guard ----
                     if USE_TIMEOUTS
                         p = gcp('nocreate');
@@ -129,7 +132,7 @@ for f = 1:numel(files)
                             test_audio, test_eeg, beta1_init, beta2_init, transMat);
                     end
 
-                case 'ls'
+                case "ls"
                     % ---- LS baseline: windowed correlation via ls_backward ----
                     % Enforce (by assumption) that T is multiple of window_samples.
                     Ttest = size(test_audio, 1);

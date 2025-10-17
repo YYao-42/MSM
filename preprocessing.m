@@ -42,7 +42,7 @@ addParameter(p, 'target_fs', 8, @(x) isscalar(x) && x > 0);
 addParameter(p, 'lowpass_freq', 4, @(x) isscalar(x) && x > 0);
 addParameter(p, 'highpass_freq', 0.1, @(x) isscalar(x) && x > 0);
 addParameter(p, 'trials_to_exclude', [1,5], @(x) ...
-    isnumeric(x) && isvector(x) && all(x > 0) && all(mod(x,1) == 0));
+    isempty(x) || (isnumeric(x) && isvector(x) && all(x > 0) && all(mod(x,1) == 0)));
 addParameter(p, 'filter_order', 4, @(x) isscalar(x) && x > 0);
 addParameter(p, 'show_plots', true, @(x) islogical(x));
 addParameter(p, 'verbose', true, @(x) islogical(x));
