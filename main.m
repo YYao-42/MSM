@@ -7,13 +7,10 @@ files = dir(fullfile(data_dir, 'dataSubject*.mat'));
 
 METHOD = "ls";
 MODE = "supcv";
+SWHITEN = false;
 OVERWRITE = false;  % set true to force recompute even if results exist
 USE_TIMEOUTS = true;
 FOLD_TIMEOUT_SEC = 180;      % per-fold time budget (requires Parallel Toolbox)
-
-% Make results folder under *current* folder
-out_dir = fullfile(pwd, sprintf('%s_bw_res_%s', METHOD, MODE));
-if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
 target_fs = 8;
 l_audio = 1;
@@ -22,8 +19,20 @@ l_eeg = 4;
 offset_eeg = 3;
 
 % ---- LS-specific windowing (ignored by MSM) ----
-WINDOW_SEC      = 5;                              % window length in seconds (edit as desired)
+WINDOW_SEC = 15;                              % window length in seconds (edit as desired)
 window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
+
+% Make results folder under *current* folder
+if SWHITEN
+    out_dir = fullfile(pwd, sprintf('%s_bw_res_%s_swhiten', METHOD, MODE));
+else
+    out_dir = fullfile(pwd, sprintf('%s_bw_res_%s', METHOD, MODE));
+end
+if METHOD ~= "msm"
+    out_dir = fullfile(out_dir, sprintf('%ds', WINDOW_SEC));
+end
+if ~exist(out_dir, 'dir'), mkdir(out_dir); end
+
 
 for f = 1:numel(files)
     filename = files(f).name;
@@ -73,6 +82,15 @@ for f = 1:numel(files)
             train_audio = zscore(folds(k).train.audio, 0, 'all');
             train_eeg   = zscore(folds(k).train.eeg,   0, 'all');
             train_mod   = folds(k).train.modulation;
+
+            test_audio = zscore(folds(k).test.audio, 0, 'all');
+            test_eeg   = zscore(folds(k).test.eeg,   0, 'all');
+            test_mod   = folds(k).test.modulation;
+
+            if SWHITEN
+                train_eeg = whiten_PCA(train_eeg);
+                test_eeg = whiten_PCA(test_eeg);
+            end
             
             if MODE == "supcv"
                 train_audio_att = train_audio(train_mod,:);
@@ -90,10 +108,6 @@ for f = 1:numel(files)
 
             beta2_init = zeros(d_audio, d_eeg);
             transMat   = [0.9999 0.0001; 0.0001 0.9999];
-
-            test_audio = zscore(folds(k).test.audio, 0, 'all');
-            test_eeg   = zscore(folds(k).test.eeg,   0, 'all');
-            test_mod   = folds(k).test.modulation;
 
             switch lower(METHOD)
                 case "msm"
