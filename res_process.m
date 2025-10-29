@@ -3,7 +3,7 @@ clear; clc;
 
 % ---- Where your results live (under current folder) ----
 res_dir_msm = fullfile(pwd, 'msm_bw_res_supcv');
-res_dir_ls  = fullfile(pwd, 'ls_bw_res_supcv');      % LS results directory
+res_dir_ls  = fullfile(pwd, 'ls_bw_res_supcv', '30s');      % LS results directory
 fig_dir     = fullfile(res_dir_msm, 'figs');   % where to save figures
 if ~exist(fig_dir, 'dir'), mkdir(fig_dir); end
 
@@ -14,10 +14,10 @@ end
 
 % ---- Settings ----
 fs_target   = 8;     % Hz, matches your pipeline
-seg_seconds = 5;    % majority vote for compact plots/metrics 
+seg_seconds = 30;    % majority vote for compact plots/metrics 
 % seg_samples = 1;
 seg_samples = fs_target * seg_seconds;
-OVERLAY_LS = true;
+OVERLAY_LS = false;
 
 
 % Collectors
@@ -30,6 +30,7 @@ Spec   = nan(nSubj,1);
 
 % NEW: collectors for AUC and Fisher ratio (from continuous scores)
 AUC    = nan(nSubj,1);
+AUCCorr    = nan(nSubj,1);
 Fisher = nan(nSubj,1);
 FisherCorr = nan(nSubj,1);
 
@@ -125,13 +126,14 @@ for i = 1:nSubj
         t_seg_mid = ((0:Li-1) + 0.5) * seg_seconds;      % midpoints of segments
         ls_on_seg = interp1(t_ls, corr_all, t_seg_mid, 'linear', NaN);
         FisherCorr(i) = fisher_ratio(ls_on_seg(:), mod_all_ref(:));
+        AUCCorr(i)    = auc_from_scores_perfcurve(ls_on_seg(:), mod_all_ref(:));
     else
         FisherCorr(i) = NaN;
     end
 end
 
 % ---- Summary table (per subject) ----
-T = table(SubjID, Acc, BA, Sens, Spec, AUC, Fisher, FisherCorr);
+T = table(SubjID, Acc, BA, Sens, Spec, AUC, AUCCorr, Fisher, FisherCorr);
 T = sortrows(T, 'SubjID');
 
 % Save CSV + MAT under MSM dir (to match your original behavior) 
