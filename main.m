@@ -19,7 +19,7 @@ l_eeg = 4;
 offset_eeg = 3;
 
 % ---- LS-specific windowing (ignored by MSM) ----
-WINDOW_SEC = 15;                              % window length in seconds (edit as desired)
+WINDOW_SEC = 30;                              % window length in seconds (edit as desired)
 window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
 
 % Make results folder under *current* folder
@@ -60,6 +60,8 @@ for f = 1:numel(files)
         d_audio = size(audio_hankel, 2);
         eeg_hankel   = hankelize(eeg_concat, l_eeg, offset_eeg);
         d_eeg = size(eeg_hankel, 2);
+        audio_hankel = zscore_per_window(audio_hankel, 30*target_fs);
+        eeg_hankel   = zscore_per_window(eeg_hankel,   30*target_fs);
 
         % --- Split into folds ---
         [folds, info] = train_test_split(audio_hankel, eeg_hankel, ...
@@ -79,12 +81,16 @@ for f = 1:numel(files)
         
         % --- Run each fold ---
         for k = 1:nFolds
-            train_audio = zscore(folds(k).train.audio, 0, 'all');
-            train_eeg   = zscore(folds(k).train.eeg,   0, 'all');
+            % train_audio = zscore(folds(k).train.audio, 0, 'all');
+            % train_eeg   = zscore(folds(k).train.eeg,   0, 'all');
+            train_audio = folds(k).train.audio;
+            train_eeg   = folds(k).train.eeg;
             train_mod   = folds(k).train.modulation;
 
-            test_audio = zscore(folds(k).test.audio, 0, 'all');
-            test_eeg   = zscore(folds(k).test.eeg,   0, 'all');
+            % test_audio = zscore(folds(k).test.audio, 0, 'all');
+            % test_eeg   = zscore(folds(k).test.eeg,   0, 'all');
+            test_audio = folds(k).test.audio;
+            test_eeg   = folds(k).test.eeg;
             test_mod   = folds(k).test.modulation;
 
             if SWHITEN
@@ -190,3 +196,21 @@ for f = 1:numel(files)
 end
 
 fprintf('\nAll done. Results saved under: %s\n', out_dir);
+
+
+%% Helper functions
+function data_norm = zscore_per_window(data, window_samples)
+    % Z-score data per window (along time dimension)
+    T = size(data, 1);
+    if mod(T, window_samples) ~= 0
+        error('Data length (%d) must be a multiple of window_samples (%d).', T, window_samples);
+    end
+    nWindows = T / window_samples;
+    data_norm = zeros(size(data));
+    for w = 1:nWindows
+        idx_start = (w-1)*window_samples + 1;
+        idx_end   = w*window_samples;
+        window_data = data(idx_start:idx_end, :);
+        data_norm(idx_start:idx_end, :) = zscore(window_data, 0, 'all');
+    end
+end
