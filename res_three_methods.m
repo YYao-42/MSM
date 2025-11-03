@@ -2,13 +2,13 @@ clear; clc;
 
 %% Compute metrics summary table for MSM, HMM, and LS results
 % ---- Where your results live (under current folder) ----
+seg_seconds = 5;    
 res_dir_msm = fullfile(pwd, 'msm_bw_res');
-res_dir_ls  = fullfile(pwd, 'ls_bw_res', '30s');      % LS results directory
-res_dir_hmm = fullfile(pwd, 'hmm_bw_res', '30s');    % HMM results directory
+res_dir_ls  = fullfile(pwd, 'ls_bw_res', sprintf('%ds', seg_seconds));      % LS results directory
+res_dir_hmm = fullfile(pwd, 'hmm_bw_res', sprintf('%ds', seg_seconds));    % HMM results directory
 
 % ---- Settings ----
 fs_target   = 8;     % Hz, matches your pipeline
-seg_seconds = 30;    % majority vote for compact plots/metrics
 seg_samples = fs_target * seg_seconds;
 
 % Comparison output directory (single place for all methods)
@@ -263,12 +263,10 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
     % plot MSM mean with shaded SEM if available
     if any(isfinite(mean_msm))
         plot_mean_sem(taxis, mean_msm, sem_msm, [0 0.4470 0.7410]);
-        plot(taxis, mean_msm, 'b-', 'LineWidth', 1.8);
     end
     % plot HMM mean with shaded SEM if available
     if any(isfinite(mean_hmm))
         plot_mean_sem(taxis, mean_hmm, sem_hmm, [0.8500 0.3250 0.0980]);
-        plot(taxis, mean_hmm, 'r-', 'LineWidth', 1.8);
     end
     % from 20.5-22 min, 23.5-25 min, and 27.5-29 min, color background to purple
     highlight_distracted = [20.5 22; 23.5 25; 27.5 29];
@@ -276,14 +274,14 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
         x = highlight_distracted(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
-    % from 11.5-13 min, 17.5-19 min, and 35-40 min, color background to red
-    highlight_dual = [10.5 12; 17.5 19; 35 40];
+    % from 11.5-13 min, 17.5-19 min, 30.5-32 min, and 35-40 min, color background to red
+    highlight_dual = [10.5 12; 17.5 19; 30.5 32; 35 40];
     for i = 1:size(highlight_dual, 1)
         x = highlight_dual(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
-    % from 0.5-2 min, 8-9.5 min, and 31.5-33 min, color background to green
-    highlight_enhanced = [0.5 2; 8 9.5; 30.5 32];
+    % from 0.5-2 min, 8-9.5 min color background to green
+    highlight_enhanced = [0.5 2; 8 9.5];
     for i = 1:size(highlight_enhanced, 1)
         x = highlight_enhanced(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
