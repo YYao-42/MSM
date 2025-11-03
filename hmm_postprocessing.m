@@ -5,6 +5,11 @@ function gamma = hmm_postprocessing(audio_test, eeg_test, beta, window_samples, 
     % Fit emission Gaussians
     mu = [mean(corr_att), mean(corr_inatt)];
     sigma = [std(corr_att), std(corr_inatt)];
+    % check if mu_att > mu_inatt, else swap
+    if mu(1) < mu(2)
+        mu = fliplr(mu);
+        sigma = fliplr(sigma);
+    end
     gamma = posterior_gamma_fb(corr_windows, mu, sigma, pi0, A);
 end
 
