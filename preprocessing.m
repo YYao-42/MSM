@@ -100,12 +100,29 @@ nTrials_reduced = length(downsampled_eeg);
 modulation_concat = [];
 for k = 1:numel(kept_idx)
     trial = kept_idx(k);
-    if ~isempty(modulations{trial})
-        downsampled_modu = downsample(modulations{trial}, original_fs/target_fs);
-        modulation_concat = [modulation_concat; downsampled_modu];
+    mod_val = modulations{trial};
+    % Two supported cases:
+    % 1) modulations{trial} is a scalar label for the whole trial -> replicate per sample -> sAAD dataset
+    % 2) modulations{trial} is a vector of per-sample labels at original_fs -> downsample -> aAAD dataset
+    if isscalar(mod_val)
+        % replicate label to match downsampled audio length for this kept trial
+        len_ds = size(downsampled_audio{k}, 1);
+        downsampled_modu = repmat(mod_val, len_ds, 1);
+        aAAD = false;
+    else
+        % assume a per-sample vector at original_fs; downsample to target_fs
+        downsampled_modu = downsample(mod_val(:), original_fs/target_fs);
+        aAAD = true;
     end
+    modulation_concat = [modulation_concat; downsampled_modu];
 end
-binary_modul = (modulation_concat == 0) | (modulation_concat == 1);
+
+if aAAD
+    binary_modul = (modulation_concat == 0) | (modulation_concat == 1) | (modulation_concat == -1);
+else
+    binary_modul = modulation_concat;
+end
+
 
 %% Display results
 if verbose
@@ -151,7 +168,7 @@ end
 
 end
 
-%% Helper function for plotting
+%% Helper functions
 function plot_results(audio_concat, eeg_concat, modulation_concat, binary_modul, target_fs, highpass_freq, lowpass_freq, b, a, original_fs)
     % Filter Response
     figure('Name', 'Filter Response');
@@ -232,34 +249,33 @@ function plot_results(audio_concat, eeg_concat, modulation_concat, binary_modul,
     
 end
 
-%% Helper function for filtering and downsampling data
 function [filtered, downsampled, kept_idx] = filt_downsample(dataTrials, b, a, original_fs, target_fs, trials_to_exclude, verbose)
-nTrials = length(dataTrials);
-% Determine which trials to keep (and preserve original order)
-all_idx  = 1:nTrials;
-kept_idx = setdiff(all_idx, trials_to_exclude, 'stable');
+    nTrials = length(dataTrials);
+    % Determine which trials to keep (and preserve original order)
+    all_idx  = 1:nTrials;
+    kept_idx = setdiff(all_idx, trials_to_exclude, 'stable');
 
-% Preallocate outputs as compact cell arrays (only kept trials)
-filtered     = cell(1, numel(kept_idx));
-downsampled  = cell(1, numel(kept_idx));
+    % Preallocate outputs as compact cell arrays (only kept trials)
+    filtered     = cell(1, numel(kept_idx));
+    downsampled  = cell(1, numel(kept_idx));
 
-% Process each trial
-for k = 1:numel(kept_idx)
-    trial = kept_idx(k);
-    current = dataTrials{trial};
-    % Apply bandpass filter to each channel
-    filtered{k} = zeros(size(current));
-    for ch = 1:size(current, 2)
-        filtered{k}(:, ch) = filtfilt(b, a, current(:, ch));
+    % Process each trial
+    for k = 1:numel(kept_idx)
+        trial = kept_idx(k);
+        current = dataTrials{trial};
+        % Apply bandpass filter to each channel
+        filtered{k} = zeros(size(current));
+        for ch = 1:size(current, 2)
+            filtered{k}(:, ch) = filtfilt(b, a, current(:, ch));
+        end
+        % Downsample to target frequency
+        downsample_factor = original_fs / target_fs;
+        downsampled{k} = downsample(filtered{k}, downsample_factor);
+        
+        if verbose
+            fprintf('Processed data trial %d: %d channels, %d -> %d samples\n', ...
+                trial, size(current, 2), size(current, 1), size(downsampled{k}, 1));
+        end
     end
-    % Downsample to target frequency
-    downsample_factor = original_fs / target_fs;
-    downsampled{k} = downsample(filtered{k}, downsample_factor);
-    
-    if verbose
-        fprintf('Processed data trial %d: %d channels, %d -> %d samples\n', ...
-            trial, size(current, 2), size(current, 1), size(downsampled{k}, 1));
-    end
-end
 end
 
