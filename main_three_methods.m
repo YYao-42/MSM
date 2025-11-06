@@ -1,29 +1,30 @@
 clear; clc; close all
 
 % ---- Paths ----
-data_dir = 'C:\Users\yyao\Documents\Experiments\data\Davina_study1';
+data_dir = 'Davina_study1';
 % Find all subject data files
 files = dir(fullfile(data_dir, 'dataSubject*.mat'));
 
-METHOD = "msm"; % choose between "ls", "hmm", "msm"
-OVERWRITE = false;  % set true to force recompute even if results exist
+METHOD = "hmm"; % choose between "ls", "hmm", "msm"
+OVERWRITE = true;  % set true to force recompute even if results exist
 USE_TIMEOUTS = true;
 FOLD_TIMEOUT_SEC = 180;      % per-subject time budget (requires Parallel Toolbox)
 
 target_fs = 8;
-l_audio = 1;
-offset_audio = 0;
 l_eeg = 4;
 offset_eeg = 3;
+ar_order = 0;
 
-% ---- LS-specific windowing (ignored by MSM) ----
-WINDOW_SEC = 30;   % window length in seconds (edit as desired)
+% ---- LS/HMM-specific windowing (ignored by MSM) ----
+WINDOW_SEC = 20;   % window length in seconds (edit as desired)
 window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
 
 % Make results folder under *current* folder
 out_dir = fullfile(pwd, sprintf('%s_bw_res', METHOD));
 if METHOD ~= "msm"
     out_dir = fullfile(out_dir, sprintf('%ds', WINDOW_SEC));
+else
+    out_dir = fullfile(out_dir, sprintf('order%d', ar_order));
 end
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
@@ -73,24 +74,24 @@ for f = 1:numel(files)
         binary_modul_test = [binary_modul_test; binary_modul_mix(5*60*target_fs+1:end-5*60*target_fs)];
 
         % --- Preprocess & hankelize ---
-        audio_train = hankelize(audio_train, l_audio, offset_audio);
+        audio_train = hankelize(audio_train, 1, 0);
         d_audio = size(audio_train, 2);
         eeg_train   = hankelize(eeg_train, l_eeg, offset_eeg);
         d_eeg = size(eeg_train, 2);
         audio_train = zscore_per_window(audio_train, 30*target_fs);
         eeg_train   = zscore_per_window(eeg_train,   30*target_fs);
 
-        audio_test = hankelize(audio_test, l_audio, offset_audio);
+        audio_test = hankelize(audio_test, 1, 0);
         audio_test = zscore_per_window(audio_test, 30*target_fs);
         eeg_test   = hankelize(eeg_test, l_eeg, offset_eeg);
         eeg_test   = zscore_per_window(eeg_test,   30*target_fs);
 
-        audio_trainB_att = hankelize(audio_trainB_att, l_audio, offset_audio);
+        audio_trainB_att = hankelize(audio_trainB_att, 1, 0);
         audio_trainB_att = zscore_per_window(audio_trainB_att, 30*target_fs);
         eeg_trainB_att   = hankelize(eeg_trainB_att, l_eeg, offset_eeg);
         eeg_trainB_att   = zscore_per_window(eeg_trainB_att,   30*target_fs);
 
-        audio_trainB_inatt = hankelize(audio_trainB_inatt, l_audio, offset_audio);
+        audio_trainB_inatt = hankelize(audio_trainB_inatt, 1, 0);
         audio_trainB_inatt = zscore_per_window(audio_trainB_inatt, 30*target_fs);
         eeg_trainB_inatt   = hankelize(eeg_trainB_inatt, l_eeg, offset_eeg);
         eeg_trainB_inatt   = zscore_per_window(eeg_trainB_inatt,   30*target_fs);
@@ -132,7 +133,7 @@ for f = 1:numel(files)
                         p = gcp;
                     end
                     fM = parfeval(p, @msm_backward, 4, ...
-                                    audio_test, eeg_test, beta1_init, beta2_init, transMat);
+                                    audio_test, eeg_test, beta1_init, beta2_init, transMat, ar_order);
                     wait(fM, 'finished', FOLD_TIMEOUT_SEC);
                     if ~strcmp(fM.State, 'finished')
                         cancel(fM);
@@ -145,7 +146,7 @@ for f = 1:numel(files)
                 else
                     % No programmatic timeout (no Parallel Toolbox)
                     [EstMdl, ss, logL, tCPU] = msm_backward( ...
-                        audio_test, eeg_test, beta1_init, beta2_init, transMat);
+                        audio_test, eeg_test, beta1_init, beta2_init, transMat, ar_order);
                 end
 
             case "ls"
@@ -166,7 +167,7 @@ for f = 1:numel(files)
                 % ---- HMM: forward-backward algorithm via hmm_backward ----
                 tic;
                 pi0 = [0.5; 0.5];
-                p_switch = 0.2;
+                p_switch = WINDOW_SEC / 150; % e.g., 30s -> 0.2
                 A  = [1-p_switch, p_switch; p_switch, 1-p_switch];
                 ss = hmm_postprocessing(audio_test, eeg_test, beta1_init, window_samples, pi0, A, ...
                                         audio_trainB_att, eeg_trainB_att, audio_trainB_inatt, eeg_trainB_inatt);

@@ -1,4 +1,4 @@
-function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_init, beta2_init, transMat)
+function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_init, beta2_init, transMat, ar_order)
 % RUN_MSVAR  Fit a 2-state Markov-switching VAR(0) with exogenous regressors (X)
 %            using user-provided Beta initialization for state 1 (and optional state 2).
 %
@@ -9,6 +9,8 @@ function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_ini
 %   beta2_init  [d_audio x d_eeg] — (optional) initial Beta for State 2 ("Distracted")
 %   transMat    [2 x 2]       — (optional) DTMC transition matrix
 %                               default: [0.9999 0.0001; 0.0001 0.9999]
+%   ar_order    [1 x 1]       — (optional) autoregressive order
+%                               default: 0
 %
 % Outputs
 %   EstMdl, ss, logL, tCPU, Mdl, Mdl0 — as in your script.
@@ -34,12 +36,16 @@ function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_ini
         transMat = [0.9999 0.0001; 0.0001 0.9999];
     end
 
+    if nargin < 6 || isempty(ar_order)
+        ar_order = 0;
+    end
+
     % ------- State names -------
     statenames = ["Attentive","Distracted"];
 
     % ------- Model skeleton (unknowns as NaN) -------
-    mdl1 = varm(d_audio, 0);  mdl1.Beta = NaN(d_audio, d_eeg);  mdl1.Description = statenames(1);
-    mdl2 = varm(d_audio, 0);  mdl2.Beta = NaN(d_audio, d_eeg);  mdl2.Description = statenames(2);
+    mdl1 = varm(d_audio, ar_order);  mdl1.Beta = NaN(d_audio, d_eeg);  mdl1.Description = statenames(1);
+    mdl2 = varm(d_audio, ar_order);  mdl2.Beta = NaN(d_audio, d_eeg);  mdl2.Description = statenames(2);
     submdl = [mdl1 mdl2];
 
     % DTMC and msVAR spec
@@ -48,11 +54,21 @@ function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_ini
 
     % ------- Initial values -------
     Sigma0 = cov(audio_norm);
-    mdl01 = varm('Constant', zeros(d_audio,1), 'Covariance', Sigma0);
+    mdl01 = varm('Constant', zeros(d_audio, 1), 'Covariance', Sigma0);
     mdl01.Beta = beta1_init;
+    if ar_order > 0
+        for p = 1:ar_order
+            mdl01.AR{p} = eye(d_audio) * 1e-4; % simple initialization
+        end
+    end
 
-    mdl02 = varm('Constant', zeros(d_audio,1), 'Covariance', Sigma0);
+    mdl02 = varm('Constant', zeros(d_audio, 1), 'Covariance', Sigma0);
     mdl02.Beta = beta2_init;
+    if ar_order > 0
+        for p = 1:ar_order
+            mdl02.AR{p} = eye(d_audio) * 0.5 / ar_order; % simple initialization
+        end
+    end
 
     submdl0 = [mdl01 mdl02];
     Mdl0    = msVAR(mc, submdl0);
