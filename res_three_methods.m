@@ -2,8 +2,9 @@ clear; clc;
 
 %% Compute metrics summary table for MSM, HMM, and LS results
 % ---- Where your results live (under current folder) ----
-seg_seconds = 5;    
-res_dir_msm = fullfile(pwd, 'msm_bw_res');
+seg_seconds = 30;
+ar_order = 0;
+res_dir_msm = fullfile(pwd, 'msm_bw_res', sprintf('%ds_order%d', seg_seconds, ar_order));
 res_dir_ls  = fullfile(pwd, 'ls_bw_res', sprintf('%ds', seg_seconds));      % LS results directory
 res_dir_hmm = fullfile(pwd, 'hmm_bw_res', sprintf('%ds', seg_seconds));    % HMM results directory
 
@@ -12,7 +13,7 @@ fs_target   = 8;     % Hz, matches your pipeline
 seg_samples = fs_target * seg_seconds;
 
 % Comparison output directory (single place for all methods)
-comparison_dir = fullfile(pwd, 'comparison_results', sprintf('%ds', seg_seconds));
+comparison_dir = fullfile(pwd, 'comparison_results', sprintf('%ds_order%d', seg_seconds, ar_order));
 fig_dir = fullfile(comparison_dir, 'figs');   % where to save figures
 if ~exist(comparison_dir, 'dir'), mkdir(comparison_dir); end
 if ~exist(fig_dir, 'dir'), mkdir(fig_dir); end
@@ -150,7 +151,11 @@ for k = 1:numel(metric_list)
         gfinite = [gfinite; i*ones(numel(vals),1)]; %#ok<AGROW>
     end
 
-    fig = figure('Name', mname, 'NumberTitle', 'off');
+    % fig = figure('Name', mname, 'NumberTitle', 'off');
+    fig = figure('Name', mname, 'NumberTitle', 'off', ...
+             'Units', 'pixels', ...
+             'Position', [100, 100, 400, 400]); % [left, bottom, width, height]
+
     boxplot(yfinite, gfinite, 'Labels', plot_labels);
     hold on;
     % overlay individual subject values with jitter
@@ -268,20 +273,20 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
     if any(isfinite(mean_hmm))
         plot_mean_sem(taxis, mean_hmm, sem_hmm, [0.8500 0.3250 0.0980]);
     end
-    % from 20.5-22 min, 23.5-25 min, and 27.5-29 min, color background to purple
-    highlight_distracted = [20.5 22; 23.5 25; 27.5 29];
+    % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
+    highlight_distracted = [35.5 37; 38.5 40; 42.5 44];
     for i = 1:size(highlight_distracted, 1)
         x = highlight_distracted(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
-    % from 11.5-13 min, 17.5-19 min, 30.5-32 min, and 35-40 min, color background to red
-    highlight_dual = [10.5 12; 17.5 19; 30.5 32; 35 40];
+    % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
+    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75];
     for i = 1:size(highlight_dual, 1)
         x = highlight_dual(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
-    % from 0.5-2 min, 8-9.5 min color background to green
-    highlight_enhanced = [0.5 2; 8 9.5];
+    % from 5.5-7 min, 13-14.5 min color background to green
+    highlight_enhanced = [5.5 7; 13 14.5];
     for i = 1:size(highlight_enhanced, 1)
         x = highlight_enhanced(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
