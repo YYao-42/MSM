@@ -40,7 +40,7 @@ function gamma = hmm_postprocessing(audio_test, eeg_test, beta, window_samples, 
     if ~isempty(gm)
         % Use parameters from provided GMM
         mu = gm.mu(:)';
-        sigma = sqrt(squeeze(gm.Sigma));
+        sigma = sqrt(squeeze(gm.Sigma))';
         if gm.SharedCovariance
             sigma = [sigma sigma]; % same for both
         end
@@ -60,6 +60,8 @@ function gamma = hmm_postprocessing(audio_test, eeg_test, beta, window_samples, 
         mu = fliplr(mu);
         sigma = fliplr(sigma);
     end
+    % print the estimated parameters
+    fprintf('HMM emission parameters: mu = [%.4f, %.4f], sigma = [%.4f, %.4f]\n', mu(1), mu(2), sigma(1), sigma(2));
 
     % --- Compute posterior state probabilities ---
     gamma = posterior_gamma_fb(corr_windows, mu, sigma, pi0, A);

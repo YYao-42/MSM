@@ -4,7 +4,7 @@ clear; clc;
 % ---- Where your results live (under current folder) ----
 seg_seconds = 30;
 ar_order = 0;
-res_dir_msm = fullfile(pwd, 'msm_bw_res', sprintf('%ds_order%d', seg_seconds, ar_order));
+res_dir_msm = fullfile(pwd, 'msm_bw_res', sprintf('order%d', ar_order));
 res_dir_ls  = fullfile(pwd, 'ls_bw_res', sprintf('%ds', seg_seconds));      % LS results directory
 res_dir_hmm = fullfile(pwd, 'hmm_bw_res', sprintf('%ds', seg_seconds));    % HMM results directory
 
@@ -21,7 +21,7 @@ if ~exist(fig_dir, 'dir'), mkdir(fig_dir); end
 method_configs = [ ...
     struct('name', 'msm', 'res_dir', res_dir_msm, 'metrics', {{'Acc','BA','Sens','Spec','AUC','Fisher'}}, 'needsClass', true, 'needsWin', false); ...
     struct('name', 'hmm', 'res_dir', res_dir_hmm, 'metrics', {{'Acc','BA','Sens','Spec','AUC','Fisher'}}, 'needsClass', true, 'needsWin', true); ...
-    struct('name', 'ls',  'res_dir', res_dir_ls,  'metrics', {{'AUC','Fisher'}},                     'needsClass', false, 'needsWin', true) ...
+    struct('name', 'ls',  'res_dir', res_dir_ls,  'metrics', {{'AUC','Fisher'}}, 'needsClass', false, 'needsWin', true) ...
 ];
 
 method_maps = struct();
@@ -137,7 +137,11 @@ for k = 1:numel(metric_list)
             data{mi} = nan(nSubj,1);
         end
     end
-
+    % test if data{1} is significantly larger than data{2} using wilcoxon signed-rank test
+    [pval,~,stats] = signrank(data{1}, data{2}, 'tail', 'right');
+    fprintf('Wilcoxon signed-rank test for %s: %s > %s, p = %.4f, z = %.4f\n', ...
+        mname, upper(plot_methods{1}), upper(plot_methods{2}), pval, stats.zval);
+    
     % concatenate for boxplot with grouping
     y = vertcat(data{:});
     g = arrayfun(@(i) i*ones(sum(isfinite(data{i})),1), 1:numel(data), 'UniformOutput', false);
@@ -167,7 +171,7 @@ for k = 1:numel(metric_list)
         scatter(x, vals, 36, 'MarkerFaceColor', plot_colors(i,:), 'MarkerEdgeColor', 'k', 'MarkerFaceAlpha', 0.7);
     end
     hold off;
-    title(sprintf('%s across methods', mname));
+    title(sprintf('%s across methods, p = %.4f (MSM > HMM)', mname, pval));
     ylabel(mname);
     set(gca, 'FontSize', 12);
 
@@ -197,11 +201,8 @@ for sIdx = 1:nSubj
     if isKey(msmMap, subjKey)
         S_msm = load(msmMap(subjKey));
         [ss_raw_msm, gt_ss] = extract_series_from_results(S_msm.results);
-        ss_raw_msm = seg_mean(ss_raw_msm, seg_samples);
-        ss_msm = ss_raw_msm > 0.5;
-        gt_ss = refine_state(gt_ss, seg_samples);
         % collect for averaging
-        msm_cells{end+1,1} = ss_msm; %#ok<AGROW>
+        msm_cells{end+1,1} = ss_raw_msm; %#ok<AGROW>
         gt_cells{end+1,1}  = gt_ss; %#ok<AGROW>
     end
 
@@ -210,32 +211,52 @@ for sIdx = 1:nSubj
     if isKey(hmmMap, subjKey)
         S_hmm = load(hmmMap(subjKey));
         [ss_raw_hmm, ~] = extract_series_from_results(S_hmm.results);
-        ss_hmm = ss_raw_hmm > 0.5;
+        ss_hmm = expand_state(ss_raw_hmm, seg_samples);
         hmm_cells{end+1,1} = ss_hmm; %#ok<AGROW>
     end
 
-    % % Plot
-    % fig = figure('Name', sprintf('Subject %d States', subjKey), 'NumberTitle', 'off', 'Position', [100 100 800 600]);
-    % hold on;
-    % plot(gt_ss, 'k', 'LineWidth', 1.5);
-    % plot(ss_msm, 'b', 'LineWidth', 1.5);
-    % plot(ss_hmm, 'r', 'LineWidth', 1.5);
-    % hold off;
-    % legend('Ground Truth', 'MSM', 'HMM');
-    % title(sprintf('Estimated States for Subject %d', subjKey));
-    % xlabel('Time');
-    % ylabel('State');
-    % set(gca, 'FontSize', 12);
+    % Plot
+    fig = figure('Name', sprintf('Subject %d States', subjKey), 'NumberTitle', 'off', 'Position', [100 100 800 600]);
+    hold on;
+    taxis = (1:(length(gt_ss))).'/fs_target;
+    taxis = taxis / 60; % convert to minutes
+    plot(taxis, gt_ss, 'k', 'LineWidth', 1.5);
+    plot(taxis, ss_raw_msm, 'b', 'LineWidth', 1.5);
+    plot(taxis, ss_hmm, 'r', 'LineWidth', 1.5);
+    % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
+    highlight_distracted = [35.5 37; 38.5 40; 42.5 44];
+    for i = 1:size(highlight_distracted, 1)
+        x = highlight_distracted(i, :);
+        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+    end
+    % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
+    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75];
+    for i = 1:size(highlight_dual, 1)
+        x = highlight_dual(i, :);
+        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+    end
+    % from 5.5-7 min, 13-14.5 min color background to green
+    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53];
+    for i = 1:size(highlight_enhanced, 1)
+        x = highlight_enhanced(i, :);
+        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+    end
+    hold off;
+    legend('Ground Truth', 'MSM', 'HMM');
+    title(sprintf('Estimated States for Subject %d', subjKey));
+    xlabel('Time');
+    ylabel('State');
+    set(gca, 'FontSize', 12);
 
-    % % Save
-    % saveas(fig, fullfile(fig_dir, sprintf('subject_%d_states.png', subjKey)));
-    % try
-    %     savefig(fig, fullfile(fig_dir, sprintf('subject_%d_states.fig', subjKey)));
-    % catch
-    %     % ok if savefig not available
-    % end
-    % % close figure to avoid too many open windows
-    % close(fig);
+    % Save
+    saveas(fig, fullfile(fig_dir, sprintf('subject_%d_states.png', subjKey)));
+    try
+        savefig(fig, fullfile(fig_dir, sprintf('subject_%d_states.fig', subjKey)));
+    catch
+        % ok if savefig not available
+    end
+    % close figure to avoid too many open windows
+    close(fig);
 end
 
 % --- Average estimated states across subjects ---
@@ -261,8 +282,8 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
     % Plot mean +/- SEM over time
     figA = figure('Name', 'Average estimated states', 'NumberTitle', 'off', 'Position', [100 100 900 500]);
     hold on;
-    taxis = (1:Tmax).';
-    taxis = taxis * seg_seconds / 60; % convert to minutes
+    taxis = (1:Tmax).'/fs_target;
+    taxis = taxis / 60; % convert to minutes
     % plot ground truth mean
     plot(taxis, mean_gt, '-k', 'LineWidth', 2);
     % plot MSM mean with shaded SEM if available
@@ -286,7 +307,7 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
     % from 5.5-7 min, 13-14.5 min color background to green
-    highlight_enhanced = [5.5 7; 13 14.5];
+    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53];
     for i = 1:size(highlight_enhanced, 1)
         x = highlight_enhanced(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
@@ -311,7 +332,7 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
     catch
         % ignore
     end
-    close(figA);
+    % close(figA);
 end
 
 %% --- helpers ---
@@ -331,28 +352,24 @@ function metrics = compute_method_metrics(filepath, seg_samples, needsClassMetri
     S = load(filepath);
 
     [ss_raw, mod_vec] = extract_series_from_results(S.results);
-    ss_raw = double(ss_raw(:));
-    mod_vec = double(mod_vec(:));
-    ss_binary  = ss_raw > 0.5;
-    mod_all_ref = refine_state(mod_vec, seg_samples);
+    ss_raw = double(ss_raw(:));   % raw score
+    mod_vec = double(mod_vec(:)); 
+    mod_vec = mod_vec > 0.5;      % sample-level ground truth
+    ss_binary  = ss_raw > 0.5;    % binary prediction
+    mod_all_ref = refine_state(mod_vec, seg_samples); % window-level ground truth
 
     if needsWin
-        ss_all_ref = ss_binary;
-        ss_seg_mean = ss_raw;
+        labels_for_metrics = mod_all_ref(:);
     else
-        ss_all_ref = refine_state(ss_binary, seg_samples);
-        ss_seg_mean = seg_mean(ss_raw, seg_samples);
+        labels_for_metrics = mod_vec;
     end
-    
-    labels_for_metrics = mod_all_ref(:);
-    scores_for_metrics = ss_seg_mean(:);
 
-    metrics.AUC    = auc_from_scores_perfcurve(scores_for_metrics, labels_for_metrics);
-    metrics.Fisher = fisher_ratio(scores_for_metrics, labels_for_metrics);
+    metrics.AUC    = auc_from_scores_perfcurve(ss_raw, labels_for_metrics);
+    metrics.Fisher = fisher_ratio(ss_raw, labels_for_metrics);
 
     if needsClassMetrics
         [metrics.Acc, metrics.BA, metrics.Sens, metrics.Spec] = ...
-            metrics_simple(ss_all_ref, mod_all_ref);
+            metrics_simple(ss_binary, labels_for_metrics);
     end
 end
 
@@ -404,6 +421,10 @@ function state_refined = refine_state(state, seg_samples)
     ss_seg = buffer(state, seg_samples);
     state_refined = mean(ss_seg, 1) > 0.5;
     state_refined = state_refined.';
+end
+
+function state_expanded = expand_state(state, seg_samples)
+    state_expanded = repelem(state, seg_samples);
 end
 
 function m = seg_mean(x, seg_samples)

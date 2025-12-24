@@ -24,7 +24,7 @@ out_dir = fullfile(pwd, sprintf('%s_bw_res', METHOD));
 if METHOD ~= "msm"
     out_dir = fullfile(out_dir, sprintf('%ds', WINDOW_SEC));
 else
-    out_dir = fullfile(out_dir, sprintf('%ds_order%d', WINDOW_SEC, ar_order));
+    out_dir = fullfile(out_dir, sprintf('order%d', ar_order));
 end
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
@@ -74,7 +74,12 @@ for f = 1:numel(files)
 
 
         % --- Pre-clustering ---
-        [beta1_init, gm, ~] = pre_clustering(audio_norm, eeg_norm, window_samples, 'plot', false, 'TopPercent', 25);
+        if METHOD == "msm"
+            win_cluster_samples = 30 * target_fs; % for pre-clustering in msm, use 30s windows
+        else
+            win_cluster_samples = window_samples; % for ls and hmm, use same as testing
+        end
+        [beta1_init, gm_refined, beta_alldata, gm] = pre_clustering(audio_norm, eeg_norm, win_cluster_samples, 'plot', false, 'TopPercent', 25);
 
         switch lower(METHOD)
             case "msm"
@@ -130,7 +135,8 @@ for f = 1:numel(files)
                 pi0 = [0.5; 0.5];
                 p_switch = WINDOW_SEC / 150; % e.g., 30s -> 0.2
                 A  = [1-p_switch, p_switch; p_switch, 1-p_switch];
-                ss = hmm_postprocessing(audio_norm, eeg_norm, beta1_init, window_samples, pi0, A, 'gm', gm);
+                ss = hmm_postprocessing(audio_norm, eeg_norm, beta_alldata, window_samples, pi0, A, 'gm', gm);
+                % ss = hmm_postprocessing(audio_norm, eeg_norm, beta1_init, window_samples, pi0, A, 'gm', gm_refined);
                 tCPU = toc;
                 EstMdl   = [];          % not applicable
                 logL     = NaN;         % not applicable

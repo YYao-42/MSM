@@ -1,4 +1,4 @@
-function [decoder_refined, gm_refined, gm] = pre_clustering(audio, eeg, win_samples, varargin)
+function [decoder_refined, gm_refined, decoder, gm] = pre_clustering(audio, eeg, win_samples, varargin)
     % Pre-cluster data to assign initial labels 
     % Trains LS backward model -> correlations per window
     % Fits a 2-comp GMM to correlations. Ensures component 1 = higher-mean Gaussian.
@@ -11,9 +11,11 @@ function [decoder_refined, gm_refined, gm] = pre_clustering(audio, eeg, win_samp
     p = inputParser;
     addParameter(p, 'plot', false, @(x)islogical(x) || isnumeric(x));
     addParameter(p, 'TopPercent', 20, @(x)isnumeric(x) && isscalar(x) && x>0 && x<=100);
+    addParameter(p, 'CUSTOMGMM', true, @(x)islogical(x) || isnumeric(x));
     parse(p, varargin{:});
     doPlot     = logical(p.Results.plot);
     topPercent = p.Results.TopPercent;
+    useCustomGMM = logical(p.Results.CUSTOMGMM);
 
     % --- Train initial decoder using backward model ---
     d_audio = size(audio, 2);
@@ -29,21 +31,22 @@ function [decoder_refined, gm_refined, gm] = pre_clustering(audio, eeg, win_samp
 
     % --- Fit GMM (2 components) ---
     opts = statset('MaxIter', 1000);
+    if useCustomGMM
+        [gm, posteriors] = gmm_customized(corr_windows);
+    else
         gm = fitgmdist(corr_windows, 2, 'SharedCovariance', true, ...
-            'RegularizationValue', 1e-6, ...
-             'Options', opts, 'Replicates', 5);
-    % --- Reorder components so that component 1 has the larger mean ---
-    [~, order] = sort(gm.mu, 'descend');  % descending: comp1 = larger mean
-    gm = reorderComponents(gm, order);
-    
-    % --- Compute posterior after reordering ---
-    posteriors = posterior(gm, corr_windows);
-
+                'RegularizationValue', 1e-6, ...
+                'Options', opts, 'Replicates', 5);
+        % --- Reorder components so that component 1 has the larger mean ---
+        [~, order] = sort(gm.mu, 'descend');  % descending: comp1 = larger mean
+        gm = reorderComponents(gm, order);
+        % --- Compute posterior after reordering ---
+        posteriors = posterior(gm, corr_windows);
+    end
     % --- Optional visualization ---
     if doPlot
-        visualize_gmm_1d(corr_windows, gm, posteriors);
+        visualize_gmm_1d(corr_windows, gm);
     end
-
     % --- Top-X% analysis ---
     topInfo = compute_top_percent_info(corr_windows, posteriors, topPercent);
     % Display info
@@ -59,16 +62,18 @@ function [decoder_refined, gm_refined, gm] = pre_clustering(audio, eeg, win_samp
     corr_windows_refined = corr_windows_refined(:);
     % removing the windows that were used for training
     corr_windows_refined = corr_windows_refined(~ismember(1:numel(corr_windows_refined), top_indices));
-    gm_refined = fitgmdist(corr_windows_refined, 2, 'SharedCovariance', true, ...
-                 'RegularizationValue', 1e-6, ...
-                   'Options', opts, 'Replicates', 5);
-    [~, order] = sort(gm_refined.mu, 'descend');  % descending: comp1 = larger mean
-    gm_refined = reorderComponents(gm_refined, order);
-    post_refined = posterior(gm_refined, corr_windows_refined);
-
-   % --- Optional visualization ---
+    if useCustomGMM
+        [gm_refined, ~] = gmm_customized(corr_windows_refined);
+    else
+        gm_refined = fitgmdist(corr_windows_refined, 2, 'SharedCovariance', true, ...
+                    'RegularizationValue', 1e-6, ...
+                    'Options', opts, 'Replicates', 5);
+        [~, order] = sort(gm_refined.mu, 'descend');  % descending: comp1 = larger mean
+        gm_refined = reorderComponents(gm_refined, order);
+    end
+    % --- Optional visualization ---
     if doPlot
-        visualize_gmm_1d(corr_windows_refined, gm_refined, post_refined);
+        visualize_gmm_1d(corr_windows_refined, gm_refined);
     end
 end
 
@@ -115,39 +120,35 @@ function topInfo = compute_top_percent_info(corr_windows, posteriors, topPercent
         'prob_class1_given_top', prob_class1_given_top);
 end
 
-function visualize_gmm_1d(corr_windows, gm, posteriors)
+function visualize_gmm_1d(corr_windows, gm)
     % 1) histogram + mixture and components
     figure;
     hold on;
     histogram(corr_windows, 30, 'Normalization', 'pdf', 'FaceAlpha', 0.3);
 
     xgrid = linspace(min(corr_windows), max(corr_windows), 200)';
-    mix_pdf = pdf(gm, xgrid);
-    plot(xgrid, mix_pdf, 'k-', 'LineWidth', 2);
+    % mix_pdf = pdf(gm, xgrid);
+    % plot(xgrid, mix_pdf, 'k-', 'LineWidth', 2);
 
     mu  = gm.mu;
     sig = sqrt(squeeze(gm.Sigma));
+    if gm.SharedCovariance
+        sig = [sig; sig]; % same for both
+    end
     w   = gm.ComponentProportion;
 
     for k = 1:gm.NumComponents
-        comp_pdf = w(k) * normpdf(xgrid, mu(k), sig);
+        comp_pdf = w(k) * normpdf(xgrid, mu(k), sig(k));
         plot(xgrid, comp_pdf, 'LineWidth', 1.5);
     end
+    mix_pdf = zeros(size(xgrid));
+    for k = 1:gm.NumComponents
+        mix_pdf = mix_pdf + w(k) * normpdf(xgrid, mu(k), sig(k));
+    end
+    plot(xgrid, mix_pdf, 'k-', 'LineWidth', 2);
     title('GMM on window correlations');
     xlabel('correlation'); ylabel('pdf');
-    legend({'data','mixture','comp1','comp2'});
-
-    % 2) posterior vs correlation
-    [sorted_corr, order] = sort(corr_windows);
-    sorted_post = posteriors(order, :);
-
-    figure; hold on;
-    plot(sorted_corr, sorted_post(:,1), 'LineWidth', 2);
-    plot(sorted_corr, sorted_post(:,2), 'LineWidth', 2);
-    xlabel('correlation');
-    ylabel('posterior');
-    title('Posterior probabilities per component');
-    legend('P(high-corr comp 1)', 'P(low-corr comp 2)');
+    legend({'data', 'comp1', 'comp2', 'mixture'});
 end
 
 function decoder = retrain_dec(audio, eeg, win_samples, indices)

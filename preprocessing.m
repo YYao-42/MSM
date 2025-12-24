@@ -64,7 +64,7 @@ if length(audioTrials) ~= length(eegTrials)
     error('audioTrials and eegTrials must have the same number of trials');
 end
 
-if target_fs >= original_fs
+if target_fs > original_fs
     error('Target sampling frequency must be less than original sampling frequency');
 end
 
