@@ -1,19 +1,33 @@
 clear; clc;
 
 %% Compute metrics summary table for MSM, HMM, and LS results
-% ---- Where your results live (under current folder) ----
-seg_seconds = 30;
-ar_order = 0;
-res_dir_msm = fullfile(pwd, 'msm_bw_res', sprintf('order%d', ar_order));
-res_dir_ls  = fullfile(pwd, 'ls_bw_res', sprintf('%ds', seg_seconds));      % LS results directory
-res_dir_hmm = fullfile(pwd, 'hmm_bw_res', sprintf('%ds', seg_seconds));    % HMM results directory
-
 % ---- Settings ----
 fs_target   = 8;     % Hz, matches your pipeline
+seg_seconds = 5;
+ar_order = 0;
 seg_samples = fs_target * seg_seconds;
+% shift_samples = 0;
+shift_samples = round(0.5 * seg_samples); % must match the shifting used in main_unsup.m
+shift_min = shift_samples / fs_target / 60; % in minutes
+
+% ---- Where your results live (under current folder) ----
+if shift_samples > 0
+    res_dir_suffix = '_bw_shifted_res';
+    seg_folder = seg_seconds;
+else
+    res_dir_suffix = '_bw_res';
+    seg_folder = 30;
+end
+res_dir_msm = fullfile(pwd, ['msm' res_dir_suffix], sprintf('%ds_order%d', seg_seconds, ar_order));
+res_dir_ls  = fullfile(pwd, ['ls' res_dir_suffix], sprintf('%ds', seg_seconds));      % LS results directory
+res_dir_hmm = fullfile(pwd, ['hmm' res_dir_suffix], sprintf('%ds', seg_seconds));    % HMM results directory
 
 % Comparison output directory (single place for all methods)
-comparison_dir = fullfile(pwd, 'comparison_results', sprintf('%ds_order%d', seg_seconds, ar_order));
+if shift_samples > 0
+    comparison_dir = fullfile(pwd, 'comparison_shifted_results', sprintf('%ds_order%d', seg_seconds, ar_order));
+else
+    comparison_dir = fullfile(pwd, 'comparison_results', sprintf('%ds_order%d', seg_seconds, ar_order));
+end
 fig_dir = fullfile(comparison_dir, 'figs');   % where to save figures
 if ~exist(comparison_dir, 'dir'), mkdir(comparison_dir); end
 if ~exist(fig_dir, 'dir'), mkdir(fig_dir); end
@@ -224,19 +238,19 @@ for sIdx = 1:nSubj
     plot(taxis, ss_raw_msm, 'b', 'LineWidth', 1.5);
     plot(taxis, ss_hmm, 'r', 'LineWidth', 1.5);
     % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
-    highlight_distracted = [35.5 37; 38.5 40; 42.5 44];
+    highlight_distracted = [35.5 37; 38.5 40; 42.5 44] + shift_min;
     for i = 1:size(highlight_distracted, 1)
         x = highlight_distracted(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
     % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
-    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75];
+    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75] + shift_min;
     for i = 1:size(highlight_dual, 1)
         x = highlight_dual(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
     % from 5.5-7 min, 13-14.5 min color background to green
-    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53];
+    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53] + shift_min;
     for i = 1:size(highlight_enhanced, 1)
         x = highlight_enhanced(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
@@ -295,19 +309,19 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
         plot_mean_sem(taxis, mean_hmm, sem_hmm, [0.8500 0.3250 0.0980]);
     end
     % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
-    highlight_distracted = [35.5 37; 38.5 40; 42.5 44];
+    highlight_distracted = [35.5 37; 38.5 40; 42.5 44] + shift_min;
     for i = 1:size(highlight_distracted, 1)
         x = highlight_distracted(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
     % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
-    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75];
+    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75] + shift_min;
     for i = 1:size(highlight_dual, 1)
         x = highlight_dual(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
     end
     % from 5.5-7 min, 13-14.5 min color background to green
-    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53];
+    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53] + shift_min;
     for i = 1:size(highlight_enhanced, 1)
         x = highlight_enhanced(i, :);
         fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
@@ -353,23 +367,27 @@ function metrics = compute_method_metrics(filepath, seg_samples, needsClassMetri
 
     [ss_raw, mod_vec] = extract_series_from_results(S.results);
     ss_raw = double(ss_raw(:));   % raw score
+    if needsWin
+        ss_raw = expand_state(ss_raw, seg_samples); % sample-level scores
+    end
+    ss_binary = ss_raw > 0.5;    % sample-level binary prediction
     mod_vec = double(mod_vec(:)); 
     mod_vec = mod_vec > 0.5;      % sample-level ground truth
-    ss_binary  = ss_raw > 0.5;    % binary prediction
-    mod_all_ref = refine_state(mod_vec, seg_samples); % window-level ground truth
+    % ss_binary  = ss_raw > 0.5;    % binary prediction
+    % mod_all_ref = refine_state(mod_vec, seg_samples); % window-level ground truth
 
-    if needsWin
-        labels_for_metrics = mod_all_ref(:);
-    else
-        labels_for_metrics = mod_vec;
-    end
+    % if needsWin
+    %     labels_for_metrics = mod_all_ref(:);
+    % else
+    %     labels_for_metrics = mod_vec;
+    % end
 
-    metrics.AUC    = auc_from_scores_perfcurve(ss_raw, labels_for_metrics);
-    metrics.Fisher = fisher_ratio(ss_raw, labels_for_metrics);
+    metrics.AUC    = auc_from_scores_perfcurve(ss_raw, mod_vec);
+    metrics.Fisher = fisher_ratio(ss_raw, mod_vec);
 
     if needsClassMetrics
         [metrics.Acc, metrics.BA, metrics.Sens, metrics.Spec] = ...
-            metrics_simple(ss_binary, labels_for_metrics);
+            metrics_simple(ss_binary, mod_vec);
     end
 end
 

@@ -16,15 +16,22 @@ offset_eeg = 3;
 ar_order = 0;
 
 % ---- LS/HMM-specific windowing (ignored by MSM) ----
-WINDOW_SEC = 1;   % window length in seconds (edit as desired)
+WINDOW_SEC = 30;   % window length in seconds (edit as desired)
 window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
 
+% ---- Data shifting such that the boundary of detecting window does not match with true labels ----
+shift_samples = round(0.5 * target_fs * WINDOW_SEC); % e.g., shift by 0.5s
+
 % Make results folder under *current* folder
-out_dir = fullfile(pwd, sprintf('%s_bw_res', METHOD));
+if shift_samples > 0
+    out_dir = fullfile(pwd, sprintf('%s_bw_shifted_res', METHOD));
+else
+    out_dir = fullfile(pwd, sprintf('%s_bw_res', METHOD));
+end
 if METHOD ~= "msm"
     out_dir = fullfile(out_dir, sprintf('%ds', WINDOW_SEC));
 else
-    out_dir = fullfile(out_dir, sprintf('order%d', ar_order));
+    out_dir = fullfile(out_dir, sprintf('%ds_order%d', WINDOW_SEC, ar_order));
 end
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
@@ -51,7 +58,7 @@ for f = 1:numel(files)
         [audio, eeg, ~, binary_modul, ~] = preprocessing( ...
             S.audioTrials, S.eegTrials, S.modulations, S.fs, ...
             'target_fs', target_fs, 'show_plots', false, ...
-            'trials_to_exclude', []);
+            'trials_to_exclude', [], 'shift_samples', shift_samples);
 
         audio_hankel = hankelize(audio, 1, 0);
         d_audio = size(audio_hankel, 2);

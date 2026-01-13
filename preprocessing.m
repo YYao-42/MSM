@@ -44,6 +44,7 @@ addParameter(p, 'highpass_freq', 0.1, @(x) isscalar(x) && x > 0);
 addParameter(p, 'trials_to_exclude', [1,5], @(x) ...
     isempty(x) || (isnumeric(x) && isvector(x) && all(x > 0) && all(mod(x,1) == 0)));
 addParameter(p, 'filter_order', 4, @(x) isscalar(x) && x > 0);
+addParameter(p, 'shift_samples', 0, @(x) isscalar(x) && x >= 0);
 addParameter(p, 'show_plots', true, @(x) islogical(x));
 addParameter(p, 'verbose', true, @(x) islogical(x));
 
@@ -56,6 +57,7 @@ lowpass_freq = p.Results.lowpass_freq;
 highpass_freq = p.Results.highpass_freq;
 trials_to_exclude = unique(p.Results.trials_to_exclude(:)');
 filter_order = p.Results.filter_order;
+shift_samples = p.Results.shift_samples;
 show_plots = p.Results.show_plots;
 verbose = p.Results.verbose;
 
@@ -123,6 +125,13 @@ else
     binary_modul = modulation_concat;
 end
 
+if shift_samples > 0
+    % Shift all data by specified number of samples
+    audio_concat = circshift(audio_concat, shift_samples);
+    eeg_concat = circshift(eeg_concat, shift_samples);
+    modulation_concat = circshift(modulation_concat, shift_samples);
+    binary_modul = circshift(binary_modul, shift_samples);
+end
 
 %% Display results
 if verbose
@@ -159,7 +168,9 @@ processed_data.processing_info = struct(...
     'lowpass_freq', lowpass_freq, ...
     'highpass_freq', highpass_freq, ...
     'trials_to_exclude', trials_to_exclude, ...
-    'filter_order', filter_order);
+    'filter_order', filter_order, ...
+    'shift_samples', shift_samples ...
+    );
 
 %% Visualization (optional)
 if show_plots && ~isempty(audio_concat) && ~isempty(eeg_concat)
