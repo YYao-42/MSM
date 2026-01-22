@@ -1,32 +1,39 @@
 clear; clc;
 
 %% Compute metrics summary table for MSM, HMM, and LS results
+% ---- Dataset parameters ----
+fs_target = 8;     % Downsampled to 8 Hz
+total_min = 75;
+total_samples = total_min * 60 * fs_target;
+
 % ---- Settings ----
-fs_target   = 8;     % Hz, matches your pipeline
-seg_seconds = 5;
+seg_seconds = 30;
 ar_order = 0;
+SHIFT = true; % must match the shifting used in main_unsup.m
+BALANCED = true; % whether reporting results on a balanced subset
+
+% ---- Derived parameters ----
 seg_samples = fs_target * seg_seconds;
-% shift_samples = 0;
-shift_samples = round(0.5 * seg_samples); % must match the shifting used in main_unsup.m
-shift_min = shift_samples / fs_target / 60; % in minutes
 
 % ---- Where your results live (under current folder) ----
-if shift_samples > 0
+if SHIFT
     res_dir_suffix = '_bw_shifted_res';
-    seg_folder = seg_seconds;
+    res_dir_msm = fullfile(pwd, ['msm' res_dir_suffix], sprintf('%ds_order%d', seg_seconds, ar_order));
 else
     res_dir_suffix = '_bw_res';
-    seg_folder = 30;
+    res_dir_msm = fullfile(pwd, ['msm' res_dir_suffix], sprintf('%ds_order%d', 30, ar_order));
 end
-res_dir_msm = fullfile(pwd, ['msm' res_dir_suffix], sprintf('%ds_order%d', seg_seconds, ar_order));
 res_dir_ls  = fullfile(pwd, ['ls' res_dir_suffix], sprintf('%ds', seg_seconds));      % LS results directory
 res_dir_hmm = fullfile(pwd, ['hmm' res_dir_suffix], sprintf('%ds', seg_seconds));    % HMM results directory
 
 % Comparison output directory (single place for all methods)
-if shift_samples > 0
+if SHIFT
     comparison_dir = fullfile(pwd, 'comparison_shifted_results', sprintf('%ds_order%d', seg_seconds, ar_order));
 else
     comparison_dir = fullfile(pwd, 'comparison_results', sprintf('%ds_order%d', seg_seconds, ar_order));
+end
+if BALANCED
+    comparison_dir = fullfile(comparison_dir, 'balanced');
 end
 fig_dir = fullfile(comparison_dir, 'figs');   % where to save figures
 if ~exist(comparison_dir, 'dir'), mkdir(comparison_dir); end
@@ -91,7 +98,7 @@ for sIdx = 1:nSubj
         subjMap = method_maps.(cfg.name);
         if isKey(subjMap, subjKey)
             filepath = subjMap(subjKey);
-            metricStruct = compute_method_metrics(filepath, seg_samples, cfg.needsClass, cfg.needsWin);
+            metricStruct = compute_method_metrics(filepath, seg_samples, cfg.needsClass, cfg.needsWin, BALANCED);
         end
 
         for mIdx = 1:numel(cfg.metrics)
@@ -237,23 +244,25 @@ for sIdx = 1:nSubj
     plot(taxis, gt_ss, 'k', 'LineWidth', 1.5);
     plot(taxis, ss_raw_msm, 'b', 'LineWidth', 1.5);
     plot(taxis, ss_hmm, 'r', 'LineWidth', 1.5);
-    % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
-    highlight_distracted = [35.5 37; 38.5 40; 42.5 44] + shift_min;
-    for i = 1:size(highlight_distracted, 1)
-        x = highlight_distracted(i, :);
-        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
-    end
-    % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
-    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75] + shift_min;
-    for i = 1:size(highlight_dual, 1)
-        x = highlight_dual(i, :);
-        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
-    end
-    % from 5.5-7 min, 13-14.5 min color background to green
-    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53] + shift_min;
-    for i = 1:size(highlight_enhanced, 1)
-        x = highlight_enhanced(i, :);
-        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+    if ~SHIFT
+        % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
+        highlight_distracted = [35.5 37; 38.5 40; 42.5 44];
+        for i = 1:size(highlight_distracted, 1)
+            x = highlight_distracted(i, :);
+            fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+        end
+        % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
+        highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75];
+        for i = 1:size(highlight_dual, 1)
+            x = highlight_dual(i, :);
+            fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+        end
+        % from 5.5-7 min, 13-14.5 min color background to green
+        highlight_enhanced = [5.5 7; 13 14.5; 51.5 53];
+        for i = 1:size(highlight_enhanced, 1)
+            x = highlight_enhanced(i, :);
+            fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+        end
     end
     hold off;
     legend('Ground Truth', 'MSM', 'HMM');
@@ -308,25 +317,26 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(gt_mat)
     if any(isfinite(mean_hmm))
         plot_mean_sem(taxis, mean_hmm, sem_hmm, [0.8500 0.3250 0.0980]);
     end
-    % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
-    highlight_distracted = [35.5 37; 38.5 40; 42.5 44] + shift_min;
-    for i = 1:size(highlight_distracted, 1)
-        x = highlight_distracted(i, :);
-        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+    if ~SHIFT
+        % from 35.5-37 min, 38.5-40 min, and 42.5 44 min, color background to purple
+        highlight_distracted = [35.5 37; 38.5 40; 42.5 44];
+        for i = 1:size(highlight_distracted, 1)
+            x = highlight_distracted(i, :);
+            fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0.5 0 0.5], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+        end
+        % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
+        highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75];
+        for i = 1:size(highlight_dual, 1)
+            x = highlight_dual(i, :);
+            fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+        end
+        % from 5.5-7 min, 13-14.5 min color background to green
+        highlight_enhanced = [5.5 7; 13 14.5; 51.5 53];
+        for i = 1:size(highlight_enhanced, 1)
+            x = highlight_enhanced(i, :);
+            fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
+        end
     end
-    % from 15.5-17 min, 22.5-24 min, 60.5-62 min, and 65-75 min, color background to red
-    highlight_dual = [15.5 17; 22.5 24; 60.5 62; 65 75] + shift_min;
-    for i = 1:size(highlight_dual, 1)
-        x = highlight_dual(i, :);
-        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [1 0 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
-    end
-    % from 5.5-7 min, 13-14.5 min color background to green
-    highlight_enhanced = [5.5 7; 13 14.5; 51.5 53] + shift_min;
-    for i = 1:size(highlight_enhanced, 1)
-        x = highlight_enhanced(i, :);
-        fill([x(1) x(2) x(2) x(1)], [0, 0, 1, 1], [0 1 0], 'FaceAlpha', 0.3, 'EdgeColor', 'none');
-    end
-
     hold off;
     legendEntries = {'Ground truth'};
     if any(isfinite(sem_msm)), legendEntries{end+1} = 'MSM SEM'; end
@@ -361,18 +371,27 @@ function metrics = default_metrics_struct(needsClassMetrics)
     end
 end
 
-function metrics = compute_method_metrics(filepath, seg_samples, needsClassMetrics, needsWin)
+function metrics = compute_method_metrics(filepath, seg_samples, needsClassMetrics, needsWin, BALANCED)
     metrics = default_metrics_struct(needsClassMetrics);
     S = load(filepath);
 
     [ss_raw, mod_vec] = extract_series_from_results(S.results);
+    mod_vec = double(mod_vec(:));
+    if BALANCED
+        [edgeIdx, ~] = detectLogicEdges(mod_vec);
+        mask = balanced_subset_mask(edgeIdx, length(mod_vec), 45, 8);
+    else
+        mask = true(length(mod_vec), 1);
+    end
+    mod_vec = mod_vec(mask);  % apply mask if provided
+    mod_vec = mod_vec > 0.5;      % sample-level ground truth
     ss_raw = double(ss_raw(:));   % raw score
     if needsWin
         ss_raw = expand_state(ss_raw, seg_samples); % sample-level scores
     end
+    ss_raw = ss_raw(mask);  % apply mask if provided
     ss_binary = ss_raw > 0.5;    % sample-level binary prediction
-    mod_vec = double(mod_vec(:)); 
-    mod_vec = mod_vec > 0.5;      % sample-level ground truth
+
     % ss_binary  = ss_raw > 0.5;    % binary prediction
     % mod_all_ref = refine_state(mod_vec, seg_samples); % window-level ground truth
 
@@ -583,5 +602,32 @@ function M = cells_to_padded_matrix(cells)
     for ii = 1:n
         v = cells{ii}(:);
         M(1:numel(v), ii) = v;
+    end
+end
+
+function [edgeIdx, edgeType] = detectLogicEdges(x)
+% detectLogicEdges Detect rising and falling edges in a logical vector
+%   Input:
+%       x - logical vector (true/false)
+%   Output:
+%       risingEdges  - indices where x changes from false to true
+%       fallingEdges - indices where x changes from true to false
+
+    % Compute difference
+    dx = diff(x);
+    % Find all edges
+    edgeIdx  = find(dx ~= 0) + 1;
+    edgeType = dx(dx ~= 0);   % +1 rising, -1 falling
+end
+
+% Creat a mask for balanced subset
+function mask_balanced = balanced_subset_mask(switches_samples, total_length, sec_adjacent, fs_target)
+    adjacent_samples = sec_adjacent * fs_target;
+    mask_balanced = false(total_length, 1);
+    for i = 1:length(switches_samples)
+        sw = switches_samples(i);
+        start_idx = max(1, sw - adjacent_samples);
+        end_idx = min(total_length, sw + adjacent_samples -1);
+        mask_balanced(start_idx:end_idx) = true;
     end
 end

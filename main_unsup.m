@@ -20,7 +20,7 @@ WINDOW_SEC = 30;   % window length in seconds (edit as desired)
 window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
 
 % ---- Data shifting such that the boundary of detecting window does not match with true labels ----
-shift_samples = round(0.5 * target_fs * WINDOW_SEC); % e.g., shift by 0.5s
+shift_samples = round(0.5 * target_fs * WINDOW_SEC + 10 * 60 * target_fs); % e.g., shift by window/2
 
 % Make results folder under *current* folder
 if shift_samples > 0
@@ -113,6 +113,10 @@ for f = 1:numel(files)
                         subject_failed = true;
                         fail_reason = sprintf('timeout after %ds in fold %d', FOLD_TIMEOUT_SEC, k);
                         warning('Subject %s: %s — skipping subject.', filename, fail_reason);
+                        % If OVERWRITE is true, the result file of previous runs may still exist; delete it
+                        if OVERWRITE && isfile(savepath)
+                            delete(savepath);
+                        end
                         break
                     end
                     [EstMdl, ss, logL, tCPU] = fetchOutputs(fM);
