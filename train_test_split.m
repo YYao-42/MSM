@@ -1,7 +1,7 @@
 function [folds, info] = train_test_split(audio, eeg, modulation, fs, varargin)
 % BLOCK_CV3_CONCAT
 % 3-fold CV over fixed-length (default 5-min) blocks.
-% Assumes the data was pre-trimmed outside the function (e.g., 60 min total).
+% Assumes the data was pre-trimmed outside the function (e.g., 72 min total).
 %
 % Inputs
 %   audio       [T x d_audio]
