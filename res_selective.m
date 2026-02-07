@@ -1,26 +1,54 @@
 clear; clc;
 
+%% Mode Selection
+% Choose one of: 'supervised', 'unsupervised', 'loso'
+mode = 'unsupervised';
+
 %% Compute metrics summary table for MSM, HMM, and LS results (Selective Attention)
 % ---- Dataset parameters ----
 fs_target = 10;    % Downsampled to 10 Hz (Neetha dataset)
 
 % ---- Settings ----
-seg_seconds = 5;  % Window length for HMM/LS
+seg_seconds = 1;  % Window length for HMM/LS
 ar_order = 0;      % AR order for MSM
 
 % ---- Derived parameters ----
 seg_samples = fs_target * seg_seconds;
 
+% ---- Mode-dependent configuration ----
+switch mode
+    case 'supervised'
+        dir_suffix = '';
+        comparison_suffix = '';
+        mode_label = 'Sup Subj-Dep';
+        summary_prefix = 'selective';
+    case 'unsupervised'
+        dir_suffix = '_unsup';
+        comparison_suffix = '_unsup';
+        mode_label = 'Unsup Subj-Dep';
+        summary_prefix = 'selective_unsup';
+    case 'loso'
+        dir_suffix = '_loso';
+        comparison_suffix = '_loso';
+        mode_label = 'Sup Sub-Indep';
+        summary_prefix = 'selective_loso';
+    otherwise
+        error('Invalid mode: %s. Choose ''supervised'', ''unsupervised'', or ''loso''.', mode);
+end
+
 % ---- Where your results live (under current folder) ----
-res_dir_msm = fullfile(pwd, 'msm_selective_res', sprintf('order%d', ar_order));
-res_dir_ls  = fullfile(pwd, 'ls_selective_res', sprintf('%ds', seg_seconds));
-res_dir_hmm = fullfile(pwd, 'hmm_selective_res', sprintf('%ds', seg_seconds));
+res_dir_msm = fullfile(pwd, sprintf('msm_selective%s_res', dir_suffix), sprintf('order%d', ar_order));
+res_dir_ls  = fullfile(pwd, sprintf('ls_selective%s_res', dir_suffix), sprintf('%ds', seg_seconds));
+res_dir_hmm = fullfile(pwd, sprintf('hmm_selective%s_res', dir_suffix), sprintf('%ds', seg_seconds));
 
 % Comparison output directory
-comparison_dir = fullfile(pwd, 'comparison_selective_results', sprintf('%ds_order%d', seg_seconds, ar_order));
+comparison_dir = fullfile(pwd, sprintf('comparison_selective%s_results', comparison_suffix), sprintf('%ds_order%d', seg_seconds, ar_order));
 fig_dir = fullfile(comparison_dir, 'figs');
 if ~exist(comparison_dir, 'dir'), mkdir(comparison_dir); end
 if ~exist(fig_dir, 'dir'), mkdir(fig_dir); end
+
+fprintf('Running in %s mode\n', upper(mode));
+fprintf('Results directories:\n  MSM: %s\n  HMM: %s\n  LS:  %s\n', res_dir_msm, res_dir_hmm, res_dir_ls);
 
 % Method configurations
 method_configs = [ ...
@@ -82,7 +110,7 @@ for sIdx = 1:nSubj
         subjMap = method_maps.(cfg.name);
         if isKey(subjMap, subjKey)
             filepath = subjMap(subjKey);
-            metricStruct = compute_method_metrics_selective(filepath, seg_samples, cfg.needsClass, cfg.needsWin);
+            metricStruct = compute_method_metrics(filepath, seg_samples, cfg.needsClass, cfg.needsWin, mode);
         end
 
         for mIdx = 1:numel(cfg.metrics)
@@ -96,13 +124,13 @@ end
 resultTable = sortrows(resultTable, 'SubjID');
 
 % Save summary table
-summary_basename = sprintf('selective_analysis_summary_%ds', seg_seconds);
+summary_basename = sprintf('%s_analysis_summary_%ds', summary_prefix, seg_seconds);
 writetable(resultTable, fullfile(comparison_dir, [summary_basename '.csv']));
 save(fullfile(comparison_dir, [summary_basename '.mat']), 'resultTable');
 fprintf('Saved combined summary table: %s (and .mat) in %s\n', summary_basename, comparison_dir);
 
 % Display summary statistics
-fprintf('\n=== Summary Statistics ===\n');
+fprintf('\n=== Summary Statistics (%s) ===\n', upper(mode));
 disp(resultTable);
 fprintf('\nMean metrics across subjects:\n');
 for cfgIdx = 1:numel(method_configs)
@@ -135,9 +163,16 @@ colors = lines(numel(methods));
 for k = 1:numel(metric_list)
     metric = metric_list{k};
     mname = metric.name;
-    plot_methods = methods;
-    plot_labels = method_labels;
-    plot_colors = colors;
+    % For SwitchTime, only show MSM and HMM
+    if strcmp(mname, 'SwitchTime')
+        plot_methods = {'msm','hmm'};
+        plot_labels = {'MSM','HMM'};
+        plot_colors = colors(1:2,:);
+    else
+        plot_methods = methods;
+        plot_labels = method_labels;
+        plot_colors = colors;
+    end
 
     % Collect data per method
     data = cell(1,numel(plot_methods));
@@ -176,10 +211,30 @@ for k = 1:numel(metric_list)
         vals = vals(isfinite(vals));
         if isempty(vals), continue; end
         x = i + 0.08*randn(numel(vals),1);
-        scatter(x, vals, 36, 'MarkerFaceColor', plot_colors(i,:), 'MarkerEdgeColor', 'k', 'MarkerFaceAlpha', 0.7);
+        if strcmp(plot_methods{i}, 'ls')
+            % LS shown as hollow markers with lower opacity (reference only)
+            scatter(x, vals, 36, 'MarkerEdgeColor', plot_colors(i,:), ...
+                'MarkerEdgeAlpha', 0.5, 'LineWidth', 1.2);
+        else
+            scatter(x, vals, 36, 'MarkerFaceColor', plot_colors(i,:), ...
+                'MarkerEdgeColor', 'k', 'MarkerFaceAlpha', 0.7);
+        end
     end
+
+    % Add significance marker for MSM vs HMM comparison
+    sig = (strcmp(mname, 'SwitchTime') && pval > 0.95) || ...
+          (~strcmp(mname, 'SwitchTime') && pval < 0.05);
+    if sig
+        yl = ylim;
+        ystar = yl(2) + 0.05 * (yl(2) - yl(1));  % place marker above data
+        plot([1 2], [ystar ystar], '-k', 'LineWidth', 1.5);
+        text(1.5, ystar + 0.02*(yl(2)-yl(1)), '*', 'FontSize', 18, ...
+            'HorizontalAlignment', 'center', 'FontWeight', 'bold');
+        ylim([yl(1), ystar + 0.08*(yl(2)-yl(1))]);
+    end
+
     hold off;
-    title(sprintf('%s across methods, p = %.4f', mname, pval));
+    title(sprintf('%s, p = %.4f', mode_label, pval));
     ylabel(mname);
     set(gca, 'FontSize', 12);
 
@@ -203,15 +258,17 @@ for sIdx = 1:nSubj
     subjKey = SubjID(sIdx);
     fprintf('Plotting estimated states for Subject %d...\n', subjKey);
 
-    taxis = [];
+    ss_msm = [];
+    ss_hmm = [];
+    ss_ls = [];
+    gt_ss = [];
 
     % Load MSM results
     msmMap = method_maps.msm;
     isLS = false;
     if isKey(msmMap, subjKey)
-        S_msm = load(msmMap(subjKey));    
-        [ss_msm, gt_ss, ~] = extract_series_selective(S_msm.results, isLS);
-        gt_loaded = true;
+        S_msm = load(msmMap(subjKey));
+        [ss_msm, gt_ss, ~] = extract_series(S_msm.results, isLS, mode);
         msm_cells{end+1,1} = ss_msm;
         gt_cells{end+1,1}  = gt_ss;
     end
@@ -221,9 +278,13 @@ for sIdx = 1:nSubj
     isLS = false;
     if isKey(hmmMap, subjKey)
         S_hmm = load(hmmMap(subjKey));
-        [ss_raw_hmm, ~, ~] = extract_series_selective(S_hmm.results, isLS);
+        [ss_raw_hmm, gt_hmm, ~] = extract_series(S_hmm.results, isLS, mode);
         ss_hmm = expand_state(ss_raw_hmm, seg_samples);
         hmm_cells{end+1,1} = ss_hmm;
+        if isempty(gt_ss)
+            gt_ss = gt_hmm;
+            gt_cells{end+1,1} = gt_ss;
+        end
     end
 
     % Load LS results
@@ -231,9 +292,13 @@ for sIdx = 1:nSubj
     isLS = true;
     if isKey(lsMap, subjKey)
         S_ls = load(lsMap(subjKey));
-        [ss_raw_ls, ~, ~] = extract_series_selective(S_ls.results, isLS);
+        [ss_raw_ls, gt_ls, ~] = extract_series(S_ls.results, isLS, mode);
         ss_ls = expand_state(ss_raw_ls(:,1)-ss_raw_ls(:,2), seg_samples);
         ls_cells{end+1,1} = ss_ls;
+        if isempty(gt_ss)
+            gt_ss = gt_ls;
+            gt_cells{end+1,1} = gt_ss;
+        end
     end
 
     % Determine common length for plotting
@@ -246,7 +311,7 @@ for sIdx = 1:nSubj
     taxis = taxis / 60; % convert to minutes
 
     % Plot
-    fig = figure('Name', sprintf('Subject %d States', subjKey), 'NumberTitle', 'off', 'Position', [100 100 1000 500]);
+    fig = figure('Name', sprintf('Subject %d States (%s)', subjKey, mode_label), 'NumberTitle', 'off', 'Position', [100 100 1000 500]);
     hold on;
 
     if ~isempty(gt_ss)
@@ -272,7 +337,7 @@ for sIdx = 1:nSubj
     if ~isempty(ss_ls), leg_entries{end+1} = 'LS'; end
     legend(leg_entries, 'Location', 'best');
 
-    title(sprintf('Estimated States for Subject %d (Selective Attention)', subjKey));
+    title(sprintf('Estimated States for Subject %d (%s)', subjKey, mode_label));
     xlabel('Time (minutes)');
     ylabel('P(Speaker 1)');
 %     ylim([-0.1, 1.1]);
@@ -311,7 +376,7 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(ls_mat) || ~isempty(gt_mat
     sem_gt   = std(gt_mat, 0, 2, 'omitnan') ./ sqrt(sum(isfinite(gt_mat),2));
 
     % Plot mean +/- SEM over time
-    figA = figure('Name', 'Average estimated states', 'NumberTitle', 'off', 'Position', [100 100 1000 500]);
+    figA = figure('Name', sprintf('Average estimated states (%s)', mode_label), 'NumberTitle', 'off', 'Position', [100 100 1000 500]);
     hold on;
     taxis = (1:Tmax).'/fs_target;
     taxis = taxis / 60; % convert to minutes
@@ -346,7 +411,7 @@ if ~isempty(msm_mat) || ~isempty(hmm_mat) || ~isempty(ls_mat) || ~isempty(gt_mat
     if any(isfinite(mean_ls)), legendEntries{end+1} = 'LS Mean'; end
     legend(legendEntries, 'Location', 'best');
 
-    title(sprintf('Average estimated states across subjects (Selective Attention, %ds windows)', seg_seconds));
+    title(sprintf('Average estimated states across subjects (%s, %ds windows)', mode_label, seg_seconds));
     xlabel('Time (minutes)');
     ylabel('P(Speaker 1) - Mean');
 %     ylim([-0.1, 1.1]);
@@ -372,14 +437,14 @@ function metrics = default_metrics_struct(needsClassMetrics)
     end
 end
 
-function metrics = compute_method_metrics_selective(filepath, seg_samples, needsClassMetrics, needsWin)
+function metrics = compute_method_metrics(filepath, seg_samples, needsClassMetrics, needsWin, mode)
     % Check if method is LS from filepath
     isLS = contains(filepath, 'ls_selective', 'IgnoreCase', true);
-    
+
     metrics = default_metrics_struct(needsClassMetrics);
     S = load(filepath);
 
-    [ss_raw, mod_vec, ~] = extract_series_selective(S.results, isLS);
+    [ss_raw, mod_vec, ~] = extract_series(S.results, isLS, mode);
     if isLS
         % For LS, ss_raw is correlation values, convert to probabilities via softmax
         ss_raw = exp(ss_raw) ./ (sum(exp(ss_raw), 2));
@@ -405,40 +470,57 @@ function metrics = compute_method_metrics_selective(filepath, seg_samples, needs
     if needsClassMetrics
         [metrics.Acc, metrics.BA, metrics.Sens, metrics.Spec] = ...
             metrics_simple(ss_binary, mod_binary);
-        metrics.SwitchTime = compute_switch_times(mod_binary, ss_binary, 10); % fs=10Hz
+        metrics.SwitchTime = compute_switch_times(mod_binary, ss_binary, 10, needsWin, seg_samples); % fs=10Hz
     end
 end
 
-function [ss_vec, mod_vec, nb_windows] = extract_series_selective(resultsStruct, isLS)
-% Extract concatenated series from cross-validation folds
-    ss_cells = {};
-    mod_cells = {};
-    nb_windows = 0;
-
-    for k = 1:numel(resultsStruct)
-        entry = resultsStruct(k);
-
-        % Extract state scores
-        ss_field = entry.ss;
+function [ss_vec, mod_vec, nb_windows] = extract_series(resultsStruct, isLS, mode)
+% Extract series from results - handles both CV folds and LOSO formats
+    if strcmp(mode, 'loso')
+        % LOSO: resultsStruct is a single struct with fields: ss, mod, etc.
+        ss_field = resultsStruct.ss;
+        mod_vec = double(resultsStruct.mod(:));
 
         if size(ss_field, 2) >= 2 && ~isLS
             % For MSM/HMM: ss has two columns [speaker1, speaker2]
-            % Convert to P(speaker1) by comparing or taking column 1
-            ss_k = double(ss_field(:, 1));  % Use column 1 as P(speaker 1)
+            % Use column 1 as P(speaker 1)
+            ss_vec = double(ss_field(:, 1));
         else
-            ss_k = ss_field;
+            ss_vec = ss_field;
         end
 
-        % Extract modulation (ground truth)
-        mod_k = double(entry.mod(:));
+        nb_windows = numel(ss_vec);
+    else
+        % Supervised/Unsupervised: Extract concatenated series from cross-validation folds
+        ss_cells = {};
+        mod_cells = {};
+        nb_windows = 0;
 
-        ss_cells{end+1} = ss_k;
-        mod_cells{end+1} = mod_k;
-        nb_windows = nb_windows + numel(ss_k);
+        for k = 1:numel(resultsStruct)
+            entry = resultsStruct(k);
+
+            % Extract state scores
+            ss_field = entry.ss;
+
+            if size(ss_field, 2) >= 2 && ~isLS
+                % For MSM/HMM: ss has two columns [speaker1, speaker2]
+                % Convert to P(speaker1) by comparing or taking column 1
+                ss_k = double(ss_field(:, 1));  % Use column 1 as P(speaker 1)
+            else
+                ss_k = ss_field;
+            end
+
+            % Extract modulation (ground truth)
+            mod_k = double(entry.mod(:));
+
+            ss_cells{end+1} = ss_k;
+            mod_cells{end+1} = mod_k;
+            nb_windows = nb_windows + numel(ss_k);
+        end
+
+        ss_vec = vertcat(ss_cells{:});
+        mod_vec = vertcat(mod_cells{:});
     end
-
-    ss_vec = vertcat(ss_cells{:});
-    mod_vec = vertcat(mod_cells{:});
 end
 
 function state_refined = refine_state_selective(state, seg_samples)
@@ -573,7 +655,7 @@ function [edgeIdx, edgeType, risingIdx, fallingIdx] = detectLogicEdges(x)
     fallingIdx = edgeIdx(edgeType == -1);
 end
 
-function avg_switch_time = compute_switch_times(state_gt, state_dt, fs)
+function avg_switch_time = compute_switch_times(state_gt, state_dt, fs, needswin, seg_samples)
 % compute_switch_times Compute switch times between ground truth and detected states
     % Detect edges
     [edge_gt, type_gt, rising_gt, falling_gt] = detectLogicEdges(state_gt);
@@ -603,9 +685,13 @@ function avg_switch_time = compute_switch_times(state_gt, state_dt, fs)
         [~, idx] = min(abs(candidate_edges - gt_edge));
         dt_edge = candidate_edges(idx);
         switch_time = abs(dt_edge - gt_edge)/fs;
-        if switch_time < max_switch_time
-            switchTimes(end+1) = switch_time; %#ok<AGROW>
+        if needswin
+            switch_time = switch_time + seg_samples/fs;
         end
+        % if switch_time < max_switch_time
+        %     switchTimes(end+1) = switch_time; %#ok<AGROW>
+        % end
+        switchTimes(end+1) = min(switch_time, max_switch_time);
     end
     avg_switch_time = mean(switchTimes);
 end
