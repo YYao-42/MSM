@@ -5,7 +5,7 @@ data_dir = 'Neetha';
 % Find all subject data files
 files = dir(fullfile(data_dir, 'dataSubject*.mat'));
 
-METHOD = "msm"; % choose between "ls", "hmm", "msm"
+METHOD = "ls"; % choose between "ls", "hmm", "msm"
 OVERWRITE = true;  % set true to force recompute even if results exist
 USE_TIMEOUTS = false;
 FOLD_TIMEOUT_SEC = 480;      % per-subject time budget (requires Parallel Toolbox)
@@ -16,7 +16,7 @@ offset_eeg = 4;
 ar_order = 0;
 
 % ---- LS/HMM-specific windowing (ignored by MSM) ----
-WINDOW_SEC = 0.3;   % window length in seconds (edit as desired)
+WINDOW_SEC = 1;   % window length in seconds (edit as desired)
 window_samples  = round(WINDOW_SEC * target_fs);  % samples per window
 
 % Make results folder under *current* folder
@@ -117,7 +117,7 @@ for f = 1:numel(files)
 
             switch lower(METHOD)
                 case "msm"
-                    transMat   = [0.9999 0.0001; 0.0001 0.9999];
+                    transMat   = [0.999 0.001; 0.001 0.999];
                     % ---- MSM with optional timeout guard ----
                     if USE_TIMEOUTS
                         p = gcp('nocreate');
@@ -177,7 +177,7 @@ for f = 1:numel(files)
                     % TODO: change to sAAD case
                     % ---- HMM: forward-backward algorithm via hmm_backward ----
                     tic;
-                    p_switch = WINDOW_SEC / 75; % e.g., 30s -> 0.4
+                    p_switch = WINDOW_SEC / 1000; 
                     A  = [1-p_switch, p_switch; p_switch, 1-p_switch];
                     ss = hmm_selective(audio_test, eeg_test, beta_att, window_samples, A, false, false);
                     tCPU = toc;
