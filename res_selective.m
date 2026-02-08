@@ -222,8 +222,7 @@ for k = 1:numel(metric_list)
     end
 
     % Add significance marker for MSM vs HMM comparison
-    sig = (strcmp(mname, 'SwitchTime') && pval > 0.95) || ...
-          (~strcmp(mname, 'SwitchTime') && pval < 0.05);
+    sig = (pval > 0.95) || (pval < 0.05);
     if sig
         yl = ylim;
         ystar = yl(2) + 0.05 * (yl(2) - yl(1));  % place marker above data
