@@ -1,4 +1,4 @@
-function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_init, beta2_init, transMat, ar_order)
+function [EstMdl, ss, logL, tCPU, numIter] = msm_backward(audio_norm, eeg_norm, beta1_init, beta2_init, transMat, ar_order)
 % RUN_MSVAR  Fit a 2-state Markov-switching VAR(0) with exogenous regressors (X)
 %            using user-provided Beta initialization for state 1 (and optional state 2).
 %
@@ -74,7 +74,19 @@ function [EstMdl, ss, logL, tCPU] = msm_backward(audio_norm, eeg_norm, beta1_ini
     Mdl0    = msVAR(mc, submdl0);
 
     % ------- Estimate -------
+    figs_before = findall(groot, 'Type', 'figure');
     tStart = cputime;
-    [EstMdl, ss, logL] = estimate(Mdl, Mdl0, audio_norm, 'X', eeg_norm);
+    [EstMdl, ss, logL] = estimate(Mdl, Mdl0, audio_norm, 'X', eeg_norm, 'IterationPlot', true);
     tCPU = cputime - tStart;
+
+    % Recover EM iteration count from the IterationPlot figure, then close it
+    numIter = NaN;
+    new_figs = setdiff(findall(groot, 'Type', 'figure'), figs_before);
+    if ~isempty(new_figs)
+        lines = findall(new_figs(end), 'Type', 'line');
+        if ~isempty(lines)
+            numIter = numel(get(lines(1), 'XData'));
+        end
+        close(new_figs);
+    end
 end

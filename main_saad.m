@@ -5,8 +5,8 @@ data_dir = 'Neetha';
 % Find all subject data files
 files = dir(fullfile(data_dir, 'dataSubject*.mat'));
 
-METHOD = "ls"; % choose between "ls", "hmm", "msm"
-OVERWRITE = true;  % set true to force recompute even if results exist
+METHOD = "msm"; % choose between "ls", "hmm", "msm"
+OVERWRITE = false;  % set true to force recompute even if results exist
 USE_TIMEOUTS = false;
 FOLD_TIMEOUT_SEC = 480;      % per-subject time budget (requires Parallel Toolbox)
 
@@ -98,7 +98,8 @@ for f = 1:numel(files)
                 'logL',       NaN, ...
                 'tCPU',       NaN, ...
                 'beta_att',   [], ...
-                'beta_unatt', []);
+                'beta_unatt', [], ...
+                'numIter',    NaN);
 
             subject_failed = false;
             fail_reason    = '';
@@ -133,7 +134,7 @@ for f = 1:numel(files)
                         end
                         % fM = parfeval(p, @msm_selective, 4, ...
                         %                 audio_test, eeg_test, beta_att, beta_unatt, transMat, ar_order);
-                        fM = parfeval(p, @msm_backward, 4, ...
+                        fM = parfeval(p, @msm_backward, 5, ...
                                         audio_test(:,1)-audio_test(:,2), eeg_test, beta_att, -beta_att, transMat, ar_order);
                         wait(fM, 'finished', FOLD_TIMEOUT_SEC);
                         if ~strcmp(fM.State, 'finished')
@@ -147,12 +148,12 @@ for f = 1:numel(files)
                             end
                             break
                         end
-                        [EstMdl, ss, logL, tCPU] = fetchOutputs(fM);
+                        [EstMdl, ss, logL, tCPU, numIter] = fetchOutputs(fM);
                     else
                         % No programmatic timeout (no Parallel Toolbox)
                         % [EstMdl, ss, logL, tCPU] = msm_selective( ...
                         %     audio_test, eeg_test, beta_att, beta_unatt, transMat, ar_order);
-                        [EstMdl, ss, logL, tCPU] = msm_backward( ...
+                        [EstMdl, ss, logL, tCPU, numIter] = msm_backward( ...
                             audio_test(:,1)-audio_test(:,2), eeg_test, beta_att, -beta_att, transMat, ar_order);
                     end
 
@@ -168,10 +169,11 @@ for f = 1:numel(files)
                     tic;
                     ss1       = ls_backward(audio_test(:,1), eeg_test, beta_att, window_samples);
                     ss2       = ls_backward(audio_test(:,2), eeg_test, beta_att, window_samples);
-                    ss        = [ss1 ss2]; 
+                    ss        = [ss1 ss2];
                     EstMdl   = [];          % not applicable
                     logL     = NaN;         % not applicable
                     tCPU     = toc;
+                    numIter  = NaN;         % not applicable
 
                 case "hmm"
                     % TODO: change to sAAD case
@@ -184,6 +186,7 @@ for f = 1:numel(files)
                     EstMdl   = [];          % not applicable
                     logL     = NaN;         % not applicable
                     tCPU     = toc;
+                    numIter  = NaN;         % not applicable
 
                 otherwise
                     error('Unknown METHOD: %s (expected ''msm'', ''ls'', ''hmm'')', METHOD);
@@ -197,6 +200,7 @@ for f = 1:numel(files)
             results(k).tCPU       = tCPU;
             results(k).beta_att   = beta_att;
             results(k).beta_unatt = beta_unatt;
+            results(k).numIter    = numIter;
 
             % If anything went wrong for this subject, skip saving
             if subject_failed
@@ -215,6 +219,27 @@ for f = 1:numel(files)
     end
 
 fprintf('\nAll done. Results saved under: %s\n', out_dir);
+
+%% Summary: mean number of EM iterations across subjects/folds
+if strcmpi(METHOD, "msm")
+    res_files = dir(fullfile(out_dir, 'resultsSubject*.mat'));
+    all_iters = [];
+    per_subj_mean = nan(numel(res_files), 1);
+    for r = 1:numel(res_files)
+        S = load(fullfile(res_files(r).folder, res_files(r).name), 'results');
+        iters = [S.results.numIter];
+        per_subj_mean(r) = mean(iters, 'omitnan');
+        all_iters = [all_iters, iters]; %#ok<AGROW>
+    end
+    fprintf('\n=== EM iteration summary (METHOD = %s) ===\n', METHOD);
+    fprintf('Subjects: %d, folds total: %d\n', numel(res_files), numel(all_iters));
+    fprintf('Mean iterations (all folds): %.2f\n', mean(all_iters, 'omitnan'));
+    fprintf('Median: %d, min: %d, max: %d\n', ...
+        median(all_iters, 'omitnan'), min(all_iters), max(all_iters));
+    for r = 1:numel(res_files)
+        fprintf('  %s: mean = %.2f\n', res_files(r).name, per_subj_mean(r));
+    end
+end
 
 
 %% Helper functions
