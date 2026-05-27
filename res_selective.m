@@ -2,7 +2,7 @@ clear; clc;
 
 %% Mode Selection
 % Choose one of: 'supervised', 'unsupervised', 'loso'
-mode = 'unsupervised';
+mode = 'supervised';
 
 %% Compute metrics summary table for MSM, HMM, and LS results (Selective Attention)
 % ---- Dataset parameters ----
@@ -20,17 +20,17 @@ switch mode
     case 'supervised'
         dir_suffix = '';
         comparison_suffix = '';
-        mode_label = 'Sup Subj-Dep';
+        mode_label = 'Sup-US';
         summary_prefix = 'selective';
     case 'unsupervised'
         dir_suffix = '_unsup';
         comparison_suffix = '_unsup';
-        mode_label = 'Unsup Subj-Dep';
+        mode_label = 'Unsup-US';
         summary_prefix = 'selective_unsup';
     case 'loso'
         dir_suffix = '_loso';
         comparison_suffix = '_loso';
-        mode_label = 'Sup Sub-Indep';
+        mode_label = 'Sup-UI';
         summary_prefix = 'selective_loso';
     otherwise
         error('Invalid mode: %s. Choose ''supervised'', ''unsupervised'', or ''loso''.', mode);
@@ -311,10 +311,12 @@ for sIdx = 1:nSubj
 
     % Plot
     fig = figure('Name', sprintf('Subject %d States (%s)', subjKey, mode_label), 'NumberTitle', 'off', 'Position', [100 100 1000 500]);
+    
+    % --- Primary Y-Axis (Left): Probabilities ---
+    yyaxis left
     hold on;
-
     if ~isempty(gt_ss)
-        plot(taxis, 1.9-gt_ss(1:Tplot), 'k', 'LineWidth', 2);
+        plot(taxis, 1.95-gt_ss(1:Tplot), 'k', 'LineWidth', 2);
     end
     if ~isempty(ss_msm)
         plot(taxis, ss_msm(1:Tplot), 'b', 'LineWidth', 1.5);
@@ -322,25 +324,32 @@ for sIdx = 1:nSubj
     if ~isempty(ss_hmm)
         plot(taxis, ss_hmm(1:Tplot), 'r', 'LineWidth', 1.5);
     end
+    ylabel('Probability (P(Speaker 1))');
+    ylim([-0.05, 0.95]); % Adjusted to accommodate the 1.9-gt_ss offset
+    
+    % --- Secondary Y-Axis (Right): Correlation (LS) ---
+    yyaxis right
     if ~isempty(ss_ls)
-        plot(taxis, ss_ls(1:Tplot)+0.5, 'g--', 'LineWidth', 1.5);
+        % Note: I removed the +0.5 offset since it has its own axis now
+        plot(taxis, ss_ls(1:Tplot), 'g--', 'LineWidth', 1.5);
     end
-
+    ylabel('LS Correlation');
+    ylim([-5, 5]); % Optional: set fixed range for correlation
+    
     hold off;
 
-    % Build legend
+    % Build legend (Legend works across both axes automatically)
     leg_entries = {};
-    if ~isempty(gt_ss), leg_entries{end+1} = 'Ground Truth'; end
+    if ~isempty(gt_ss),  leg_entries{end+1} = 'Ground Truth'; end
     if ~isempty(ss_msm), leg_entries{end+1} = 'MSM'; end
     if ~isempty(ss_hmm), leg_entries{end+1} = 'HMM'; end
-    if ~isempty(ss_ls), leg_entries{end+1} = 'LS'; end
+    if ~isempty(ss_ls),  leg_entries{end+1} = 'LS (Correlation)'; end
     legend(leg_entries, 'Location', 'best');
 
     title(sprintf('Estimated States for Subject %d (%s)', subjKey, mode_label));
     xlabel('Time (minutes)');
-    ylabel('P(Speaker 1)');
-%     ylim([-0.1, 1.1]);
     set(gca, 'FontSize', 12);
+
 
     saveas(fig, fullfile(fig_dir, sprintf('subject_%d_states.png', subjKey)));
     try

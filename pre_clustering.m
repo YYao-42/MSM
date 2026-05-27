@@ -25,7 +25,7 @@ function [decoder_refined, gm_refined, decoder, gm] = pre_clustering(audio, eeg,
     cov_ae = joint_cov_ae(1:d_audio, d_audio+1:d_audio+d_eeg);
     cov_ee = lwcov(eeg);
     decoder = cov_ae/(cov_ee);
-    % correlations per window (N×1)
+    % correlations per window
     corr_windows = ls_backward(audio, eeg, decoder, win_samples);
     corr_windows = corr_windows(:);
 
