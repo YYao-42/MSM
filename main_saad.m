@@ -118,7 +118,7 @@ for f = 1:numel(files)
 
             switch lower(METHOD)
                 case "msm"
-                    transMat   = [0.999 0.001; 0.001 0.999];
+                    transMat   = [0.9999 0.0001; 0.0901 0.9999];
                     % ---- MSM with optional timeout guard ----
                     if USE_TIMEOUTS
                         p = gcp('nocreate');
